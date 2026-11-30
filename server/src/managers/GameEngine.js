@@ -62,14 +62,19 @@ export class AutomatedAuctioneer {
   nextPlayer() {
     this.clearTimers();
 
-    // Pick next available player in AUCTION_POOL for this room deterministically
+    // Pick next available player in AUCTION_POOL for this room deterministically by set_number and set_order
     const nextItem = db.prepare(`
-      SELECT rp.*, pl.name, pl.role, pl.country, pl.is_overseas, pl.base_price, t.name as former_team_name, t.short_name as former_team_short
+      SELECT rp.*, pl.name, pl.role, pl.country, pl.is_overseas, pl.base_price,
+             COALESCE(rp.image_url, pl.image_url) as image_url,
+             COALESCE(rp.set_name, pl.set_name, 'Open Pool') as set_name,
+             COALESCE(rp.set_number, pl.set_number, 1) as set_number,
+             COALESCE(rp.set_order, pl.set_order, 1) as set_order,
+             t.name as former_team_name, t.short_name as former_team_short
       FROM room_players rp
       JOIN players pl ON rp.player_id = pl.id
       LEFT JOIN teams t ON rp.former_team_id = t.id
       WHERE rp.room_id = ? AND (rp.status = 'AUCTION_POOL' OR rp.status = 'UNDER_HAMMER')
-      ORDER BY rp.price DESC, pl.base_price DESC, rp.id ASC
+      ORDER BY rp.set_number ASC, rp.set_order ASC, rp.id ASC
       LIMIT 1
     `).get(this.roomId);
 
@@ -146,18 +151,49 @@ export class AutomatedAuctioneer {
         } else {
           // No one placed a bid in the first 10 seconds -> Player goes UNSOLD
           this.status = "UNSOLD";
-          this.announcement = `${this.currentPlayer.name} remains UNSOLD (no bids in 10s)!`;
+          this.announcement = `${this.currentPlayer.name} remains UNSOLD!`;
 
           db.prepare(`
             UPDATE room_players SET status = 'UNSOLD' WHERE id = ?
           `).run(this.currentPlayer.id);
 
+          db.prepare(`
+            INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
+            VALUES (?, ?, 'AUCTION_UNSOLD', NULL, ?, ?)
+          `).run(
+            crypto.randomUUID(),
+            this.roomId,
+            JSON.stringify({ player: this.currentPlayer }),
+            Date.now()
+          );
+
+          // Check if current set has completed
+          const curSetNum = this.currentPlayer.set_number;
+          if (curSetNum) {
+            const remaining = db.prepare(`
+              SELECT COUNT(*) as c FROM room_players
+              WHERE room_id = ? AND set_number = ? AND status IN ('AUCTION_POOL', 'UNDER_HAMMER')
+            `).get(this.roomId, curSetNum).c;
+            if (remaining === 0) {
+              db.prepare(`
+                INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
+                VALUES (?, ?, 'SET_COMPLETED', NULL, ?, ?)
+              `).run(
+                crypto.randomUUID(),
+                this.roomId,
+                JSON.stringify({ setName: this.currentPlayer.set_name, setNumber: curSetNum }),
+                Date.now()
+              );
+            }
+          }
+
           this.broadcastState();
           this.io.to(this.roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(this.roomId));
 
-          this.nextTimeout = setTimeout(() => {
+          // Immediate transition: no artificial delay or countdown between players
+          setImmediate(() => {
             this.nextPlayer();
-          }, 3000);
+          });
         }
       } else {
         this.broadcastState();
@@ -234,6 +270,18 @@ export class AutomatedAuctioneer {
       VALUES (?, ?, ?, ?, ?, ?)
     `).run(crypto.randomUUID(), this.roomId, this.currentPlayer.player_id, teamId, nextBid, Date.now());
 
+    // Log bid event for real-time live activity history feed
+    db.prepare(`
+      INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
+      VALUES (?, ?, 'BID_PLACED', ?, ?, ?)
+    `).run(
+      crypto.randomUUID(),
+      this.roomId,
+      teamId,
+      JSON.stringify({ player: this.currentPlayer, amount: nextBid, teamName }),
+      Date.now()
+    );
+
     this.broadcastState();
     return { success: true, nextBid };
   }
@@ -295,12 +343,33 @@ export class AutomatedAuctioneer {
 
     tx();
 
+    // Check if current set has completed
+    const curSetNum = this.currentPlayer.set_number;
+    if (curSetNum) {
+      const remaining = db.prepare(`
+        SELECT COUNT(*) as c FROM room_players
+        WHERE room_id = ? AND set_number = ? AND status IN ('AUCTION_POOL', 'UNDER_HAMMER')
+      `).get(this.roomId, curSetNum).c;
+      if (remaining === 0) {
+        db.prepare(`
+          INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
+          VALUES (?, ?, 'SET_COMPLETED', NULL, ?, ?)
+        `).run(
+          crypto.randomUUID(),
+          this.roomId,
+          JSON.stringify({ setName: this.currentPlayer.set_name, setNumber: curSetNum }),
+          Date.now()
+        );
+      }
+    }
+
     this.broadcastState();
     this.io.to(this.roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(this.roomId));
 
-    this.nextTimeout = setTimeout(() => {
+    // Immediate transition: no artificial delay or countdown between players
+    setImmediate(() => {
       this.nextPlayer();
-    }, 4000);
+    });
   }
 }
 
@@ -543,12 +612,50 @@ export class GameEngine {
       `).all();
 
       const insertPool = db.prepare(`
-        INSERT OR IGNORE INTO room_players (id, room_id, player_id, current_team_id, status, price, former_team_id)
-        VALUES (?, ?, ?, NULL, 'AUCTION_POOL', ?, NULL)
+        INSERT OR IGNORE INTO room_players (id, room_id, player_id, current_team_id, status, price, former_team_id, set_name, set_number, set_order, image_url)
+        VALUES (?, ?, ?, NULL, 'AUCTION_POOL', ?, NULL, ?, ?, ?, ?)
       `);
 
       for (const p of newPoolMaster) {
-        insertPool.run(crypto.randomUUID(), roomId, p.id, p.default_price);
+        insertPool.run(
+          crypto.randomUUID(),
+          roomId,
+          p.id,
+          p.default_price,
+          p.set_name || 'Open Pool',
+          p.set_number || 10,
+          p.set_order || 1,
+          p.image_url
+        );
+      }
+
+      // Sync set metadata and avatars for all players in AUCTION_POOL from master players table
+      db.prepare(`
+        UPDATE room_players
+        SET set_name = COALESCE((SELECT set_name FROM players WHERE players.id = room_players.player_id), 'Open Pool'),
+            set_number = COALESCE((SELECT set_number FROM players WHERE players.id = room_players.player_id), 1),
+            set_order = COALESCE((SELECT set_order FROM players WHERE players.id = room_players.player_id), 1),
+            image_url = COALESCE((SELECT image_url FROM players WHERE players.id = room_players.player_id), room_players.image_url)
+        WHERE room_id = ? AND (status = 'AUCTION_POOL' OR status = 'RELEASED')
+      `).run(roomId);
+
+      // Re-sequence set_order cleanly per set_number for all auction pool players in this room
+      const setNumbers = db.prepare(`
+        SELECT DISTINCT set_number FROM room_players WHERE room_id = ? AND status = 'AUCTION_POOL' ORDER BY set_number ASC
+      `).all(roomId);
+
+      for (const row of setNumbers) {
+        const poolPlayersInSet = db.prepare(`
+          SELECT id FROM room_players 
+          WHERE room_id = ? AND status = 'AUCTION_POOL' AND set_number = ?
+          ORDER BY price DESC, id ASC
+        `).all(roomId, row.set_number);
+
+        let orderIdx = 1;
+        const updateOrderStmt = db.prepare(`UPDATE room_players SET set_order = ? WHERE id = ?`);
+        for (const p of poolPlayersInSet) {
+          updateOrderStmt.run(orderIdx++, p.id);
+        }
       }
 
       // 4. Update room phase to AUCTION

@@ -1,5 +1,41 @@
 import { db, initDatabase } from "./schema.js";
 
+export function assignPlayerSet(name, role, price, isOverseas, isUncapped = false) {
+  const marqueeNames = [
+    "Rishabh Pant", "Shreyas Iyer", "KL Rahul", "Mitchell Starc", "Jos Buttler",
+    "Kagiso Rabada", "Cameron Green", "Liam Livingstone", "Glenn Maxwell", "Mohammed Shami",
+    "Arshdeep Singh", "Ishan Kishan", "David Miller", "Yuzvendra Chahal", "Ravichandran Ashwin",
+    "Venkatesh Iyer", "Devdutt Padikkal", "Washington Sundar", "Mohammed Siraj", "Sanju Samson",
+    "Rohit Sharma", "Virat Kohli", "Jasprit Bumrah", "Hardik Pandya", "Suryakumar Yadav", "Heinrich Klaasen", "Travis Head"
+  ];
+
+  if (marqueeNames.some(m => name.toLowerCase().includes(m.toLowerCase())) || price >= 14.0) {
+    return { setName: "Set 1: Marquee Players", setNumber: 1 };
+  }
+
+  if (isUncapped || (price <= 0.50 && !isOverseas)) {
+    if (role === "Batter") return { setName: "Set 7: Uncapped Batters", setNumber: 7 };
+    if (role === "All-Rounder") return { setName: "Set 8: Uncapped All-Rounders", setNumber: 8 };
+    return { setName: "Set 9: Uncapped Bowlers & Keepers", setNumber: 9 };
+  }
+
+  if (role === "Batter") return { setName: "Set 2: Capped Batters", setNumber: 2 };
+  if (role === "All-Rounder") return { setName: "Set 3: Capped All-Rounders", setNumber: 3 };
+  if (role === "Wicketkeeper") return { setName: "Set 4: Capped Wicketkeepers", setNumber: 4 };
+
+  const spinners = [
+    "Noor Ahmad", "Rahul Chahar", "Shreyas Gopal", "Akeal Hosein", "AM Ghazanfar",
+    "Mayank Markande", "Mitchell Santner", "Sunil Narine", "Anukul Roy", "Krunal Pandya",
+    "Suyash Sharma", "Ravi Bishnoi", "Varun Chakaravarthy", "Adam Zampa", "Maheesh Theekshana",
+    "Tanush Kotian", "Vipraj Nigam", "Kumar Kartikeya", "Manav Suthar", "Karn Sharma"
+  ];
+  if (spinners.some(s => name.toLowerCase().includes(s.toLowerCase()))) {
+    return { setName: "Set 6: Capped Spinners", setNumber: 6 };
+  }
+
+  return { setName: "Set 5: Capped Fast Bowlers", setNumber: 5 };
+}
+
 export function seedMasterData() {
   initDatabase();
 
@@ -9,8 +45,8 @@ export function seedMasterData() {
   `);
 
   const insertPlayer = db.prepare(`
-    INSERT OR REPLACE INTO players (id, name, role, country, is_overseas, default_price, starting_team_id, acquisition_type, base_price)
-    VALUES (@id, @name, @role, @country, @is_overseas, @default_price, @starting_team_id, @acquisition_type, @base_price)
+    INSERT OR REPLACE INTO players (id, name, role, country, is_overseas, default_price, starting_team_id, acquisition_type, base_price, set_name, set_number, set_order, image_url)
+    VALUES (@id, @name, @role, @country, @is_overseas, @default_price, @starting_team_id, @acquisition_type, @base_price, @set_name, @set_number, @set_order, @image_url)
   `);
 
   const teams = [
@@ -352,10 +388,17 @@ export function seedMasterData() {
 
     // 2. Seed Starting Squad Players (250 players)
     let pCount = 0;
+    const setCounters = {};
+
     for (const [teamId, pList] of Object.entries(squadsData)) {
       for (const p of pList) {
         pCount++;
         const pId = `p26-${teamId.toLowerCase()}-${pCount}`;
+        const basePrice = p.price >= 2.0 ? 2.0 : (p.price >= 1.0 ? 1.0 : (p.price >= 0.5 ? 0.5 : 0.3));
+        const setInfo = assignPlayerSet(p.name, p.role, p.price, p.os, false);
+        setCounters[setInfo.setNumber] = (setCounters[setInfo.setNumber] || 0) + 1;
+        const avatarUrl = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(p.name)}&backgroundColor=0369a1,4338ca,6d28d9,b91c1c,047857,b45309`;
+
         insertPlayer.run({
           id: pId,
           name: p.name,
@@ -365,7 +408,11 @@ export function seedMasterData() {
           default_price: p.price,
           starting_team_id: teamId,
           acquisition_type: p.acq,
-          base_price: p.price >= 2.0 ? 2.0 : (p.price >= 1.0 ? 1.0 : (p.price >= 0.5 ? 0.5 : 0.3))
+          base_price: basePrice,
+          set_name: setInfo.setName,
+          set_number: setInfo.setNumber,
+          set_order: setCounters[setInfo.setNumber],
+          image_url: avatarUrl
         });
       }
     }
@@ -375,6 +422,10 @@ export function seedMasterData() {
     for (const u of unsoldCandidates) {
       uCount++;
       const uId = `pool-new-${uCount}`;
+      const setInfo = assignPlayerSet(u.name, u.role, u.base, u.os, false);
+      setCounters[setInfo.setNumber] = (setCounters[setInfo.setNumber] || 0) + 1;
+      const avatarUrl = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(u.name)}&backgroundColor=0369a1,4338ca,6d28d9,b91c1c,047857,b45309`;
+
       insertPlayer.run({
         id: uId,
         name: u.name,
@@ -384,7 +435,11 @@ export function seedMasterData() {
         default_price: u.base,
         starting_team_id: null,
         acquisition_type: "NewPoolCandidate",
-        base_price: u.base
+        base_price: u.base,
+        set_name: setInfo.setName,
+        set_number: setInfo.setNumber,
+        set_order: setCounters[setInfo.setNumber],
+        image_url: avatarUrl
       });
     }
   });

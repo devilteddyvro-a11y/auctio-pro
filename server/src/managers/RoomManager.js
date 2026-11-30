@@ -88,6 +88,108 @@ export class RoomManager {
       isMajority: votedTeamIds.length >= majorityNeeded
     };
 
+    // Query Player Sets with comprehensive auction statuses
+    let rawAuctionPlayers = db.prepare(`
+      SELECT rp.id, rp.player_id, rp.status, rp.price, rp.current_team_id,
+             COALESCE(rp.set_name, pl.set_name, 'Set 10: Accelerated Pool') as set_name,
+             COALESCE(rp.set_number, pl.set_number, 10) as set_number,
+             COALESCE(rp.set_order, pl.set_order, 1) as set_order,
+             COALESCE(rp.image_url, pl.image_url, 'https://api.dicebear.com/7.x/initials/svg?seed=' || pl.name) as image_url,
+             pl.name, pl.role, pl.country, pl.is_overseas, pl.base_price,
+             t.name as winning_team_name, t.short_name as winning_team_short
+      FROM room_players rp
+      JOIN players pl ON rp.player_id = pl.id
+      LEFT JOIN teams t ON rp.current_team_id = t.id
+      WHERE rp.room_id = ? AND rp.status IN ('AUCTION_POOL', 'UNDER_HAMMER', 'SOLD', 'UNSOLD')
+      ORDER BY rp.set_number ASC, rp.set_order ASC, rp.id ASC
+    `).all(roomId);
+
+    // If auction pool hasn't been instantiated yet (Lobby/Trade/Retention), show master auction pool sets
+    if (rawAuctionPlayers.length === 0) {
+      rawAuctionPlayers = db.prepare(`
+        SELECT pl.id as id, pl.id as player_id, 'AUCTION_POOL' as status, pl.default_price as price, NULL as current_team_id,
+               COALESCE(pl.set_name, 'Set 10: Accelerated Pool') as set_name,
+               COALESCE(pl.set_number, 10) as set_number,
+               COALESCE(pl.set_order, 1) as set_order,
+               COALESCE(pl.image_url, 'https://api.dicebear.com/7.x/initials/svg?seed=' || pl.name) as image_url,
+               pl.name, pl.role, pl.country, pl.is_overseas, pl.base_price,
+               NULL as winning_team_name, NULL as winning_team_short
+        FROM players pl
+        WHERE pl.starting_team_id IS NULL OR pl.acquisition_type = 'Auction'
+        ORDER BY pl.set_number ASC, pl.set_order ASC, pl.id ASC
+      `).all();
+    }
+
+    // Group players into predefined Sets
+    const setGroupsMap = new Map();
+    for (const p of rawAuctionPlayers) {
+      const sNum = p.set_number || 1;
+      const sName = p.set_name || `Set ${sNum}`;
+
+      if (!setGroupsMap.has(sNum)) {
+        setGroupsMap.set(sNum, {
+          setNumber: sNum,
+          setName: sName,
+          players: []
+        });
+      }
+
+      let uiStatus = "Upcoming";
+      if (p.status === "UNDER_HAMMER") uiStatus = "Currently Auctioning";
+      else if (p.status === "SOLD") uiStatus = "Sold";
+      else if (p.status === "UNSOLD") uiStatus = "Unsold";
+
+      setGroupsMap.get(sNum).players.push({
+        ...p,
+        auctionStatus: uiStatus
+      });
+    }
+
+    const playerSets = Array.from(setGroupsMap.values()).map(set => {
+      const allDone = set.players.length > 0 && set.players.every(p => p.auctionStatus === "Sold" || p.auctionStatus === "Unsold");
+      const hasActive = set.players.some(p => p.auctionStatus === "Currently Auctioning");
+      let setProgress = "Upcoming";
+      if (allDone) setProgress = "Completed";
+      else if (hasActive) setProgress = "Active";
+
+      return {
+        ...set,
+        progress: setProgress,
+        isCompleted: allDone,
+        isActive: hasActive,
+        isUpcoming: !allDone && !hasActive
+      };
+    });
+
+    // Query recent activity feed for live auction & spectators
+    const rawEvents = db.prepare(`
+      SELECT e.*, t.name as team_name, t.short_name as team_short_name, t.color as team_color
+      FROM room_events e
+      LEFT JOIN teams t ON e.actor_team_id = t.id
+      WHERE e.room_id = ?
+      ORDER BY e.created_at DESC
+      LIMIT 40
+    `).all(roomId);
+
+    const activityLog = rawEvents.map(e => {
+      let parsedPayload = {};
+      try {
+        parsedPayload = JSON.parse(e.payload || "{}");
+      } catch (err) {
+        parsedPayload = {};
+      }
+      return {
+        id: e.id,
+        eventType: e.event_type,
+        actorTeamId: e.actor_team_id,
+        teamName: e.team_name,
+        teamShortName: e.team_short_name,
+        teamColor: e.team_color,
+        payload: parsedPayload,
+        createdAt: e.created_at
+      };
+    });
+
     return {
       room,
       participants,
@@ -95,6 +197,8 @@ export class RoomManager {
       trades: activeTrades,
       endBiddingVotes,
       lineups: lineupMap,
+      playerSets,
+      activityLog,
       liveAuction: liveAuction ? liveAuction.getState() : null
     };
   }
@@ -112,8 +216,8 @@ export class RoomManager {
 
       // 2. Add Host as participant #1
       db.prepare(`
-        INSERT INTO room_participants (id, room_id, session_id, user_name, is_host, joined_at)
-        VALUES (?, ?, ?, ?, 1, ?)
+        INSERT INTO room_participants (id, room_id, session_id, user_name, is_host, is_spectator, joined_at)
+        VALUES (?, ?, ?, ?, 1, 0, ?)
       `).run(crypto.randomUUID(), roomId, sessionId, hostName, Date.now());
 
       // 3. Initialize Starting Squads in room_players from master players
@@ -122,12 +226,23 @@ export class RoomManager {
       `).all();
 
       const insertRoomPlayer = db.prepare(`
-        INSERT INTO room_players (id, room_id, player_id, current_team_id, status, price, former_team_id)
-        VALUES (?, ?, ?, ?, 'SQUAD', ?, ?)
+        INSERT INTO room_players (id, room_id, player_id, current_team_id, status, price, former_team_id, set_name, set_number, set_order, image_url)
+        VALUES (?, ?, ?, ?, 'SQUAD', ?, ?, ?, ?, ?, ?)
       `);
 
       for (const p of startingPlayers) {
-        insertRoomPlayer.run(crypto.randomUUID(), roomId, p.id, p.starting_team_id, p.default_price, p.starting_team_id);
+        insertRoomPlayer.run(
+          crypto.randomUUID(),
+          roomId,
+          p.id,
+          p.starting_team_id,
+          p.default_price,
+          p.starting_team_id,
+          p.set_name || 'Open Pool',
+          p.set_number || 1,
+          p.set_order || 1,
+          p.image_url
+        );
       }
 
       // 4. Initialize Purses for all 10 teams
@@ -146,7 +261,7 @@ export class RoomManager {
     return { roomId, roomCode };
   }
 
-  static joinRoom(roomCode, userName, sessionId) {
+  static joinRoom(roomCode, userName, sessionId, isSpectator = false) {
     const clean = (roomCode || "").trim();
     // Allow matching by either room_code (e.g. IPL4821) or full roomId
     const room = db.prepare(`
@@ -158,21 +273,44 @@ export class RoomManager {
       return { success: false, error: "Room not found. Please verify the invite link or code." };
     }
 
-    // Check if user is already a participant
+    // Check if user is already a participant or spectator in the room
     const existing = db.prepare(`
       SELECT * FROM room_participants WHERE room_id = ? AND session_id = ?
     `).get(room.id, sessionId);
 
     if (existing) {
-      return { success: true, roomId: room.id, reconnected: true };
+      return { 
+        success: true, 
+        roomId: room.id, 
+        reconnected: true, 
+        isSpectator: existing.is_spectator === 1 
+      };
     }
 
-    // Check capacity
-    const count = db.prepare(`
-      SELECT COUNT(*) as c FROM room_participants WHERE room_id = ?
+    // Spectator Entry Handling
+    if (isSpectator) {
+      // Spectator restriction: close entry once auction has started
+      if (room.phase === "AUCTION" || room.phase === "COMPLETED") {
+        return { 
+          success: false, 
+          error: "The auction has already started. Spectator entry is closed." 
+        };
+      }
+
+      db.prepare(`
+        INSERT INTO room_participants (id, room_id, session_id, user_name, is_host, is_spectator, joined_at)
+        VALUES (?, ?, ?, ?, 0, 1, ?)
+      `).run(crypto.randomUUID(), room.id, sessionId, userName, Date.now());
+
+      return { success: true, roomId: room.id, isSpectator: true, reconnected: false };
+    }
+
+    // Participant Entry Handling
+    const participantCount = db.prepare(`
+      SELECT COUNT(*) as c FROM room_participants WHERE room_id = ? AND is_spectator = 0
     `).get(room.id).c;
 
-    if (count >= 10) {
+    if (participantCount >= 10) {
       return { success: false, error: "This room is full. All 10 team slots are already occupied." };
     }
 
@@ -182,11 +320,11 @@ export class RoomManager {
 
     // Add participant
     db.prepare(`
-      INSERT INTO room_participants (id, room_id, session_id, user_name, is_host, joined_at)
-      VALUES (?, ?, ?, ?, 0, ?)
+      INSERT INTO room_participants (id, room_id, session_id, user_name, is_host, is_spectator, joined_at)
+      VALUES (?, ?, ?, ?, 0, 0, ?)
     `).run(crypto.randomUUID(), room.id, sessionId, userName, Date.now());
 
-    return { success: true, roomId: room.id, reconnected: false };
+    return { success: true, roomId: room.id, isSpectator: false, reconnected: false };
   }
 
   static claimTeam(roomId, sessionId, teamId) {

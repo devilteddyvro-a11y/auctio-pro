@@ -43,11 +43,11 @@ app.post("/api/rooms", (req, res) => {
 });
 
 app.post("/api/rooms/join", (req, res) => {
-  const { roomCode, userName, sessionId } = req.body;
+  const { roomCode, userName, sessionId, isSpectator } = req.body;
   if (!roomCode || !userName || !sessionId) {
     return res.status(400).json({ error: "roomCode, userName, and sessionId are required." });
   }
-  const result = RoomManager.joinRoom(roomCode, userName, sessionId);
+  const result = RoomManager.joinRoom(roomCode, userName, sessionId, !!isSpectator);
   if (!result.success) {
     return res.status(400).json(result);
   }
@@ -72,6 +72,13 @@ io.on("connection", (socket) => {
   let currentRoomId = null;
   let currentSessionId = null;
 
+  const verifyNonSpectator = (roomId, sessionId) => {
+    const sId = sessionId || currentSessionId;
+    if (!roomId || !sId) return true;
+    const p = db.prepare("SELECT is_spectator FROM room_participants WHERE room_id = ? AND session_id = ?").get(roomId, sId);
+    return !p || p.is_spectator !== 1;
+  };
+
   socket.on("JOIN_ROOM", ({ roomId, sessionId }) => {
     currentRoomId = roomId;
     currentSessionId = sessionId;
@@ -93,6 +100,10 @@ io.on("connection", (socket) => {
   });
 
   socket.on("CLAIM_TEAM", ({ roomId, sessionId, teamId }) => {
+    if (!verifyNonSpectator(roomId, sessionId)) {
+      socket.emit("ACTION_ERROR", "Spectators are not permitted to claim teams.");
+      return;
+    }
     const result = RoomManager.claimTeam(roomId, sessionId, teamId);
     if (result.success) {
       io.to(roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(roomId));
@@ -162,7 +173,11 @@ io.on("connection", (socket) => {
     auctioneer.nextPlayer();
   });
 
-  socket.on("PLACE_BID", ({ roomId, teamId, teamName }) => {
+  socket.on("PLACE_BID", ({ roomId, teamId, teamName, sessionId }) => {
+    if (!verifyNonSpectator(roomId, sessionId)) {
+      socket.emit("ACTION_ERROR", "Spectators are not permitted to place bids.");
+      return;
+    }
     const auctioneer = liveAuctionRooms.get(roomId);
     if (auctioneer) {
       const result = auctioneer.placeBid(teamId, teamName);
@@ -172,14 +187,21 @@ io.on("connection", (socket) => {
     }
   });
 
-  socket.on("EXERCISE_RTM", ({ roomId, teamId, teamName }) => {
+  socket.on("EXERCISE_RTM", ({ roomId, teamId, teamName, sessionId }) => {
+    if (!verifyNonSpectator(roomId, sessionId)) {
+      socket.emit("ACTION_ERROR", "Spectators are not permitted to exercise RTM.");
+      return;
+    }
     const auctioneer = liveAuctionRooms.get(roomId);
     if (auctioneer) {
       auctioneer.exerciseRTM(teamId, teamName);
     }
   });
 
-  socket.on("DECLINE_RTM", ({ roomId, teamId }) => {
+  socket.on("DECLINE_RTM", ({ roomId, teamId, sessionId }) => {
+    if (!verifyNonSpectator(roomId, sessionId)) {
+      return;
+    }
     const auctioneer = liveAuctionRooms.get(roomId);
     if (auctioneer) {
       auctioneer.declineRTM(teamId);

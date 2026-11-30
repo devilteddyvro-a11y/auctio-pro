@@ -9,6 +9,7 @@ import { LiveAuctionFloor } from "./components/LiveAuctionFloor";
 import { SquadTransparencyModal } from "./components/SquadTransparencyModal";
 import { GlobalChatBox } from "./components/GlobalChatBox";
 import { FinalLineupBoard } from "./components/FinalLineupBoard";
+import { SpectatorDashboard } from "./components/SpectatorDashboard";
 
 const SERVER_URL = window.location.hostname === "localhost" ? "http://localhost:4000" : `http://${window.location.hostname}:4000`;
 
@@ -175,7 +176,7 @@ export default function App() {
     }
   };
 
-  const handleJoinRoom = async (code, name) => {
+  const handleJoinRoom = async (code, name, isSpectator = false) => {
     setLoading(true);
     setErrorMessage("");
     saveUserName(name);
@@ -185,7 +186,7 @@ export default function App() {
       const res = await fetch(`/api/rooms/join`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ roomCode: code, userName: name, sessionId })
+        body: JSON.stringify({ roomCode: code, userName: name, sessionId, isSpectator })
       });
       const data = await res.json();
       if (!data.success) {
@@ -288,6 +289,7 @@ export default function App() {
   // Find user's claimed team
   const myParticipant = roomData?.participants?.find(p => p.session_id === sessionId);
   const myTeam = roomData?.teams?.find(t => t.id === myParticipant?.team_id);
+  const isSpectator = Boolean(myParticipant?.is_spectator === 1);
 
   if (!roomData) {
     return (
@@ -296,11 +298,39 @@ export default function App() {
         onJoinRoom={handleJoinRoom}
         loading={loading}
         defaultRoomCode={defaultRoomCode}
+        errorMessage={errorMessage}
       />
     );
   }
 
   const phase = roomData.room.phase;
+
+  // Dedicated Spectator Route
+  if (isSpectator) {
+    if (phase === "COMPLETED" || phase === "LINEUP" || phase === "FINAL_SQUAD") {
+      return (
+        <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col">
+          <FinalLineupBoard
+            room={roomData.room}
+            teams={roomData.teams}
+            mySessionId={sessionId}
+            onSubmitLineup={() => {}}
+          />
+        </div>
+      );
+    }
+
+    return (
+      <SpectatorDashboard
+        room={roomData.room}
+        teams={roomData.teams}
+        liveAuction={liveAuction || roomData.liveAuction}
+        playerSets={roomData.playerSets || []}
+        activityLog={roomData.activityLog || []}
+        bids={[]}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col">

@@ -1,140 +1,237 @@
 import React, { useState } from "react";
-import { PlusCircle, LogIn, Trophy, RefreshCw, Cpu, UserCheck } from "lucide-react";
+import { PlusCircle, LogIn, Trophy, RefreshCw, Cpu, Eye, Users, Layers, AlertCircle } from "lucide-react";
 
-export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode }) {
+export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode, errorMessage }) {
+  const [roomCodeInput, setRoomCodeInput] = useState(defaultRoomCode || "");
   const [userName, setUserName] = useState(() => {
     const saved = localStorage.getItem("ipl_auction_user_name");
     if (saved) return saved;
     if (defaultRoomCode) {
-      return "Franchise Owner " + Math.floor(10 + Math.random() * 90);
+      return "Cricket Fan " + Math.floor(10 + Math.random() * 90);
     }
     return "";
   });
-  const [error, setError] = useState("");
+  const [localError, setLocalError] = useState("");
 
   const isInvite = Boolean(defaultRoomCode);
+  const activeError = errorMessage || localError;
 
-  const handleSubmit = (e) => {
+  const handleJoinParticipant = (e) => {
     e.preventDefault();
+    const code = (roomCodeInput || defaultRoomCode || "").trim();
     if (!userName.trim()) {
-      setError("Please enter your display name.");
+      setLocalError("Please enter your display name.");
       return;
     }
-    setError("");
-
-    if (isInvite) {
-      onJoinRoom(defaultRoomCode, userName.trim());
-    } else {
-      onCreateRoom(userName.trim());
+    if (!code) {
+      setLocalError("Please enter a room code.");
+      return;
     }
+    setLocalError("");
+    onJoinRoom(code, userName.trim(), false);
+  };
+
+  const handleJoinSpectator = (e) => {
+    e.preventDefault();
+    const code = (roomCodeInput || defaultRoomCode || "").trim();
+    if (!userName.trim()) {
+      setLocalError("Please enter your display name.");
+      return;
+    }
+    if (!code) {
+      setLocalError("Please enter a room code.");
+      return;
+    }
+    setLocalError("");
+    onJoinRoom(code, userName.trim(), true);
+  };
+
+  const handleCreateRoom = (e) => {
+    e.preventDefault();
+    if (!userName.trim()) {
+      setLocalError("Please enter your display name.");
+      return;
+    }
+    setLocalError("");
+    onCreateRoom(userName.trim());
   };
 
   return (
     <div className="min-h-screen bg-[#070b14] flex flex-col items-center justify-center p-4 relative overflow-hidden">
       
-      {/* Background stadium lights */}
+      {/* Background Stadium Glow */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[350px] bg-amber-500/10 blur-[130px] rounded-full pointer-events-none"></div>
-      <div className="absolute bottom-0 right-0 w-[500px] h-[300px] bg-blue-600/10 blur-[140px] rounded-full pointer-events-none"></div>
+      <div className="absolute bottom-0 right-0 w-[500px] h-[300px] bg-purple-600/10 blur-[140px] rounded-full pointer-events-none"></div>
 
-      <div className="relative z-10 w-full max-w-md">
+      <div className="relative z-10 w-full max-w-lg">
         
         {/* Title & Logo */}
-        <div className="text-center mb-8">
+        <div className="text-center mb-6">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-3xl mb-3 shadow-lg shadow-amber-500/5">
             🏏
           </div>
-          <h1 className="text-4xl font-extrabold tracking-tight font-teko uppercase text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500">
+          <h1 className="text-4xl font-extrabold tracking-tight uppercase text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500">
             IPL 2027 Mega Auction
           </h1>
-          <p className="text-sm text-slate-400 mt-1 max-w-xs mx-auto">
-            Multiplayer Room Platform with Automated AI Auctioneer Bot & Trade Window
+          <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-sm mx-auto">
+            Official Multiplayer Auction Platform with Predefined Sets & Spectator Broadcast
           </p>
         </div>
 
         {/* Card Form */}
         <div className="bg-[#0e1424] border border-slate-800 rounded-2xl p-6 shadow-2xl backdrop-blur-sm">
           
-          {/* Header Banner depending on whether invited or creating */}
+          {/* Header Banner */}
           {isInvite ? (
             <div className="p-3.5 mb-5 rounded-xl bg-purple-500/10 border border-purple-500/30 text-center">
               <div className="text-xs uppercase font-bold text-purple-300">Room Invite Received</div>
               <div className="text-lg font-bold font-mono text-white mt-0.5">
-                Room: <span className="text-amber-400">{defaultRoomCode}</span>
+                Room Code: <span className="text-amber-400">{defaultRoomCode}</span>
               </div>
               <div className="text-[11px] text-slate-400 mt-0.5">
-                Enter your name below to claim an available IPL franchise!
+                Choose to join as a franchise participant or live spectator below.
               </div>
             </div>
           ) : (
             <div className="mb-5 text-center">
-              <h2 className="text-lg font-bold text-white">Create a New Room</h2>
+              <h2 className="text-lg font-bold text-white">Enter IPL Auction Room</h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                You'll receive an invite link to share with up to 9 other friends.
+                Create a new auction room or join an existing room with code.
               </p>
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
+          {/* User Name Input */}
+          <div className="mb-4">
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5 uppercase tracking-wider">
+              Your Display Name
+            </label>
+            <input
+              type="text"
+              value={userName}
+              onChange={(e) => setUserName(e.target.value)}
+              placeholder="e.g. Franchise Owner / Cricket Enthusiast"
+              maxLength={24}
+              autoFocus
+              className="w-full px-4 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:border-amber-400 transition"
+            />
+          </div>
+
+          {/* Room Code input if not already invited */}
+          {!isInvite && (
+            <div className="mb-5">
               <label className="block text-xs font-semibold text-slate-300 mb-1.5 uppercase tracking-wider">
-                Your Display Name
+                Room Code (Leave empty to create new room)
               </label>
               <input
                 type="text"
-                value={userName}
-                onChange={(e) => setUserName(e.target.value)}
-                placeholder="e.g. Boss Owner / Coach"
-                maxLength={24}
-                autoFocus
-                className="w-full px-4 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:border-amber-400 transition"
+                value={roomCodeInput}
+                onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                placeholder="e.g. IPL4821"
+                maxLength={10}
+                className="w-full px-4 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-slate-100 font-mono placeholder-slate-500 text-sm focus:outline-none focus:border-amber-400 transition uppercase"
               />
             </div>
+          )}
 
-            {error && (
-              <div className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 px-3 py-2 rounded-lg">
-                {error}
+          {/* Error Message Alert */}
+          {activeError && (
+            <div className="mb-4 text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 rounded-xl flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{activeError}</span>
+            </div>
+          )}
+
+          {/* Option A vs Option B Buttons */}
+          <div className="space-y-3 pt-2">
+            {(!isInvite && !roomCodeInput.trim()) ? (
+              /* Create Room Button */
+              <button
+                type="button"
+                onClick={handleCreateRoom}
+                disabled={loading}
+                className="w-full py-3.5 px-4 rounded-xl font-bold text-sm bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 active:scale-[0.98] transition flex items-center justify-center gap-2"
+              >
+                {loading ? (
+                  <div className="w-5 h-5 border-2 border-slate-950 border-t-transparent rounded-full animate-spin"></div>
+                ) : (
+                  <>
+                    <PlusCircle className="w-4 h-4" />
+                    <span>Create IPL Room & Get Invite Link</span>
+                  </>
+                )}
+              </button>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Option A: Join as Participant */}
+                <button
+                  type="button"
+                  onClick={handleJoinParticipant}
+                  disabled={loading}
+                  className="p-4 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-left transition flex flex-col justify-between group"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 bg-amber-500/20 px-2 py-0.5 rounded">
+                        OPTION A
+                      </span>
+                      <Users className="w-4 h-4 text-amber-400 group-hover:scale-110 transition" />
+                    </div>
+                    <div className="font-bold text-white text-sm">Join as Participant</div>
+                    <div className="text-[11px] text-slate-400 mt-1">
+                      Claim an IPL team, manage squad, purse, and place live bids.
+                    </div>
+                  </div>
+                  <div className="mt-3 text-xs font-semibold text-amber-400 flex items-center gap-1">
+                    Enter as Participant →
+                  </div>
+                </button>
+
+                {/* Option B: Join as Spectator */}
+                <button
+                  type="button"
+                  onClick={handleJoinSpectator}
+                  disabled={loading}
+                  className="p-4 rounded-xl border border-purple-500/40 bg-purple-500/10 hover:bg-purple-500/20 text-left transition flex flex-col justify-between group"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-purple-400 bg-purple-500/20 px-2 py-0.5 rounded">
+                        OPTION B
+                      </span>
+                      <Eye className="w-4 h-4 text-purple-400 group-hover:scale-110 transition" />
+                    </div>
+                    <div className="font-bold text-white text-sm">Join as Spectator</div>
+                    <div className="text-[11px] text-slate-400 mt-1">
+                      Watch live auction, explore player sets, squads, and bidding feed without a team.
+                    </div>
+                  </div>
+                  <div className="mt-3 text-xs font-semibold text-purple-400 flex items-center gap-1">
+                    Enter as Spectator →
+                  </div>
+                </button>
               </div>
             )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full mt-2 py-3.5 px-4 rounded-xl font-bold text-sm bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 active:scale-[0.98] transition flex items-center justify-center gap-2"
-            >
-              {loading ? (
-                <div className="w-5 h-5 border-2 border-slate-950 border-t-transparent rounded-full animate-spin"></div>
-              ) : isInvite ? (
-                <>
-                  <LogIn className="w-4 h-4" />
-                  <span>Join Room & Claim Franchise</span>
-                </>
-              ) : (
-                <>
-                  <PlusCircle className="w-4 h-4" />
-                  <span>Create IPL Room & Get Invite Link</span>
-                </>
-              )}
-            </button>
-          </form>
+          </div>
 
         </div>
 
         {/* Feature Highlights */}
         <div className="grid grid-cols-3 gap-2 mt-6 text-center">
           <div className="p-3 bg-[#0d1322]/60 border border-slate-800/60 rounded-xl">
-            <Trophy className="w-4 h-4 text-amber-400 mx-auto mb-1" />
-            <div className="text-[11px] font-bold text-slate-200">10 Teams</div>
-            <div className="text-[10px] text-slate-400">2026 Rosters</div>
+            <Layers className="w-4 h-4 text-amber-400 mx-auto mb-1" />
+            <div className="text-[11px] font-bold text-slate-200">Predefined Sets</div>
+            <div className="text-[10px] text-slate-400">Marquee to Pool</div>
           </div>
           <div className="p-3 bg-[#0d1322]/60 border border-slate-800/60 rounded-xl">
-            <RefreshCw className="w-4 h-4 text-sky-400 mx-auto mb-1" />
-            <div className="text-[11px] font-bold text-slate-200">5-Min Trades</div>
-            <div className="text-[10px] text-slate-400">Player Swaps</div>
+            <Eye className="w-4 h-4 text-purple-400 mx-auto mb-1" />
+            <div className="text-[11px] font-bold text-slate-200">Spectator Mode</div>
+            <div className="text-[10px] text-slate-400">Live Broadcast</div>
           </div>
           <div className="p-3 bg-[#0d1322]/60 border border-slate-800/60 rounded-xl">
             <Cpu className="w-4 h-4 text-emerald-400 mx-auto mb-1" />
-            <div className="text-[11px] font-bold text-slate-200">Automated Bot</div>
-            <div className="text-[10px] text-slate-400">Live Auctioneer</div>
+            <div className="text-[11px] font-bold text-slate-200">Zero Delay</div>
+            <div className="text-[10px] text-slate-400">Instant Progression</div>
           </div>
         </div>
 

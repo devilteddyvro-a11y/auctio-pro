@@ -2,8 +2,9 @@ import React, { useEffect, useState, useRef } from "react";
 import confetti from "canvas-confetti";
 import { 
   Gavel, Clock, Flame, Sparkles, Volume2, VolumeX, AlertCircle, 
-  MessageSquare, Send, Users, Shield, DollarSign, Globe, X, ChevronRight, UserCheck, Flag, Check
+  MessageSquare, Send, Users, Shield, DollarSign, Globe, X, ChevronRight, UserCheck, Flag, Check, Layers
 } from "lucide-react";
+import { PlayerSetsPanel } from "./PlayerSetsPanel";
 
 export function LiveAuctionFloor({ 
   room, 
@@ -23,6 +24,7 @@ export function LiveAuctionFloor({
   const myTeam = teams.find(t => t.ownerSessionId === mySessionId);
   const hasVotedEndBidding = Boolean(myTeam && endBiddingVotes?.votedTeamIds?.includes(myTeam.id));
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [setsModalOpen, setSetsModalOpen] = useState(false);
   const [selectedTeam, setSelectedTeam] = useState(null);
   const [activeTab, setActiveTab] = useState("chat"); // "chat" | "squad" | "details"
   const [chatInput, setChatInput] = useState("");
@@ -163,18 +165,29 @@ export function LiveAuctionFloor({
           </div>
         </div>
 
-        <button
-          onClick={() => setSoundEnabled(!soundEnabled)}
-          className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
-            soundEnabled
-              ? "bg-amber-400/10 border-amber-400/30 text-amber-300"
-              : "bg-slate-800 border-slate-700 text-slate-400"
-          }`}
-          title="Toggle Voice Announcements"
-        >
-          {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-          <span className="hidden sm:inline">{soundEnabled ? "Audio On" : "Muted"}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setSetsModalOpen(true)}
+            className="px-3 py-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition"
+            title="View Predefined Auction Sets"
+          >
+            <Layers className="w-4 h-4" />
+            <span className="hidden sm:inline">Player Sets</span>
+          </button>
+
+          <button
+            onClick={() => setSoundEnabled(!soundEnabled)}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
+              soundEnabled
+                ? "bg-amber-400/10 border-amber-400/30 text-amber-300"
+                : "bg-slate-800 border-slate-700 text-slate-400"
+            }`}
+            title="Toggle Voice Announcements"
+          >
+            {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            <span className="hidden sm:inline">{soundEnabled ? "Audio On" : "Muted"}</span>
+          </button>
+        </div>
       </div>
 
       {/* End Bidding Majority Vote Bar */}
@@ -695,6 +708,20 @@ export function LiveAuctionFloor({
                 Decline
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Player Sets Overlay Modal */}
+      {setsModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-4xl h-[85vh]">
+            <PlayerSetsPanel
+              playerSets={room?.playerSets || []}
+              currentPlayerId={currentPlayer?.id}
+              isModal={true}
+              onClose={() => setSetsModalOpen(false)}
+            />
           </div>
         </div>
       )}

@@ -35,6 +35,10 @@ export function initDatabase() {
       starting_team_id TEXT,
       acquisition_type TEXT, -- Retained, Auction, Trade, NewPool
       base_price REAL DEFAULT 0.30,
+      set_name TEXT DEFAULT 'Open Pool',
+      set_number INTEGER DEFAULT 1,
+      set_order INTEGER DEFAULT 1,
+      image_url TEXT,
       FOREIGN KEY (starting_team_id) REFERENCES teams(id)
     );
 
@@ -51,7 +55,7 @@ export function initDatabase() {
       created_at INTEGER NOT NULL
     );
 
-    -- Room Participants (Strict: 1 per team, max 10 per room)
+    -- Room Participants (Strict: 1 per team, max 10 per room for participants; spectators unlimited)
     CREATE TABLE IF NOT EXISTS room_participants (
       id TEXT PRIMARY KEY,
       room_id TEXT NOT NULL,
@@ -59,7 +63,9 @@ export function initDatabase() {
       user_name TEXT NOT NULL,
       team_id TEXT,
       is_host INTEGER DEFAULT 0,
+      is_spectator INTEGER DEFAULT 0,
       retention_confirmed INTEGER DEFAULT 0,
+      vote_end_bidding INTEGER DEFAULT 0,
       joined_at INTEGER NOT NULL,
       UNIQUE(room_id, session_id),
       UNIQUE(room_id, team_id),
@@ -73,10 +79,14 @@ export function initDatabase() {
       room_id TEXT NOT NULL,
       player_id TEXT NOT NULL,
       current_team_id TEXT,
-      status TEXT NOT NULL, -- SQUAD, RELEASED, AUCTION_POOL, SOLD, UNSOLD
+      status TEXT NOT NULL, -- SQUAD, RELEASED, AUCTION_POOL, UNDER_HAMMER, SOLD, UNSOLD
       price REAL NOT NULL,
       former_team_id TEXT, -- for RTM
       auction_order INTEGER,
+      set_name TEXT DEFAULT 'Open Pool',
+      set_number INTEGER DEFAULT 1,
+      set_order INTEGER DEFAULT 1,
+      image_url TEXT,
       UNIQUE(room_id, player_id),
       FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE,
       FOREIGN KEY (player_id) REFERENCES players(id),
@@ -165,6 +175,30 @@ export function initDatabase() {
     db.exec("ALTER TABLE room_participants ADD COLUMN vote_end_bidding INTEGER DEFAULT 0;");
   } catch (e) {
     // Column already exists
+  }
+
+  try {
+    db.exec("ALTER TABLE room_participants ADD COLUMN is_spectator INTEGER DEFAULT 0;");
+  } catch (e) {
+    // Column already exists
+  }
+
+  try {
+    db.exec("ALTER TABLE players ADD COLUMN set_name TEXT DEFAULT 'Open Pool';");
+    db.exec("ALTER TABLE players ADD COLUMN set_number INTEGER DEFAULT 1;");
+    db.exec("ALTER TABLE players ADD COLUMN set_order INTEGER DEFAULT 1;");
+    db.exec("ALTER TABLE players ADD COLUMN image_url TEXT;");
+  } catch (e) {
+    // Columns already exist
+  }
+
+  try {
+    db.exec("ALTER TABLE room_players ADD COLUMN set_name TEXT DEFAULT 'Open Pool';");
+    db.exec("ALTER TABLE room_players ADD COLUMN set_number INTEGER DEFAULT 1;");
+    db.exec("ALTER TABLE room_players ADD COLUMN set_order INTEGER DEFAULT 1;");
+    db.exec("ALTER TABLE room_players ADD COLUMN image_url TEXT;");
+  } catch (e) {
+    // Columns already exist
   }
 
   console.log("SQLite schema initialized successfully.");
