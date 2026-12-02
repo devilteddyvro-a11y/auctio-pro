@@ -238,7 +238,7 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
         {/* Instagram Follow Tagline */}
         <div className="mt-5 text-center">
           <a
-            href="https://www.instagram.com/teamunnamed__/"
+            href="https://www.instagram.com/teamunnamed_/"
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-pink-500/10 via-purple-500/10 to-amber-500/10 border border-pink-500/30 hover:border-pink-400/60 transition group"
