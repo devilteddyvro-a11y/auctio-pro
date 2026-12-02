@@ -327,7 +327,7 @@ export default function App() {
         liveAuction={liveAuction || roomData.liveAuction}
         playerSets={roomData.playerSets || []}
         activityLog={roomData.activityLog || []}
-        bids={[]}
+        bids={(liveAuction || roomData.liveAuction)?.bids || []}
       />
     );
   }
@@ -384,6 +384,7 @@ export default function App() {
           <LiveAuctionFloor
             room={roomData.room}
             teams={roomData.teams}
+            playerSets={roomData.playerSets || []}
             liveAuction={liveAuction || roomData.liveAuction}
             endBiddingVotes={roomData.endBiddingVotes}
             mySessionId={sessionId}

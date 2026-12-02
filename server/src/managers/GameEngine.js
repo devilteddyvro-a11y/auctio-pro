@@ -18,6 +18,7 @@ export class AutomatedAuctioneer {
     this.rtmFormerTeamId = null;
     this.rtmFormerTeamName = null;
     this.rtmTimer = 10;
+    this.currentPlayerBids = [];
   }
 
   clearTimers() {
@@ -47,7 +48,8 @@ export class AutomatedAuctioneer {
       announcement: this.announcement,
       rtmFormerTeamId: this.rtmFormerTeamId,
       rtmFormerTeamName: this.rtmFormerTeamName,
-      rtmTimer: this.rtmTimer
+      rtmTimer: this.rtmTimer,
+      bids: this.currentPlayerBids
     };
   }
 
@@ -94,6 +96,7 @@ export class AutomatedAuctioneer {
     this.currentBid = nextItem.base_price || 0.30;
     this.highestBidderTeamId = null;
     this.highestBidderTeamName = null;
+    this.currentPlayerBids = [];
     this.rtmFormerTeamId = nextItem.former_team_id || null;
     this.rtmFormerTeamName = nextItem.former_team_name || null;
     this.timer = 10; // Exactly 10 seconds if no one bids
@@ -265,10 +268,22 @@ export class AutomatedAuctioneer {
     this.status = "BIDDING";
     this.announcement = `Bid of ₹${nextBid.toFixed(2)} Cr placed by ${teamName}! 15s on the clock.`;
 
+    const bidId = crypto.randomUUID();
+    const nowTs = Date.now();
+    this.currentPlayerBids.unshift({
+      id: bidId,
+      room_id: this.roomId,
+      player_id: this.currentPlayer.player_id,
+      team_id: teamId,
+      team_name: teamName,
+      bid_amount: nextBid,
+      created_at: nowTs
+    });
+
     db.prepare(`
       INSERT INTO auction_bids (id, room_id, player_id, team_id, bid_amount, created_at)
       VALUES (?, ?, ?, ?, ?, ?)
-    `).run(crypto.randomUUID(), this.roomId, this.currentPlayer.player_id, teamId, nextBid, Date.now());
+    `).run(bidId, this.roomId, this.currentPlayer.player_id, teamId, nextBid, nowTs);
 
     // Log bid event for real-time live activity history feed
     db.prepare(`
@@ -279,7 +294,7 @@ export class AutomatedAuctioneer {
       this.roomId,
       teamId,
       JSON.stringify({ player: this.currentPlayer, amount: nextBid, teamName }),
-      Date.now()
+      nowTs
     );
 
     this.broadcastState();
@@ -312,10 +327,10 @@ export class AutomatedAuctioneer {
     this.announcement = `SOLD! ${this.currentPlayer.name} sold to ${winningTeamName} for ₹${this.currentBid.toFixed(2)} Cr${viaRTM ? " (via RTM!)" : "!"}`;
 
     const tx = db.transaction(() => {
-      // 1. Assign player to team
+      // 1. Assign player to team (keep auction_order = 1 so player remains tracked as Sold in Player Sets)
       db.prepare(`
         UPDATE room_players
-        SET status = 'SQUAD', current_team_id = ?, price = ?
+        SET status = 'SQUAD', current_team_id = ?, price = ?, auction_order = 1
         WHERE id = ?
       `).run(winningTeamId, this.currentBid, this.currentPlayer.id);
 
@@ -577,9 +592,9 @@ export class GameEngine {
 
     if (pendingParticipants.length > 0) {
       const pendingNames = pendingParticipants.map(p => p.short_name || p.user_name).join(", ");
-      return { 
-        success: false, 
-        error: `Cannot proceed to auction! All players must confirm their retentions first. Pending: ${pendingNames}` 
+      return {
+        success: false,
+        error: `Cannot proceed to auction! All players must confirm their retentions first. Pending: ${pendingNames}`
       };
     }
 

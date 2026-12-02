@@ -58,13 +58,13 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
 
   return (
     <div className="min-h-screen bg-[#070b14] flex flex-col items-center justify-center p-4 relative overflow-hidden">
-      
+
       {/* Background Stadium Glow */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[350px] bg-amber-500/10 blur-[130px] rounded-full pointer-events-none"></div>
       <div className="absolute bottom-0 right-0 w-[500px] h-[300px] bg-purple-600/10 blur-[140px] rounded-full pointer-events-none"></div>
 
       <div className="relative z-10 w-full max-w-lg">
-        
+
         {/* Title & Logo */}
         <div className="text-center mb-6">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-3xl mb-3 shadow-lg shadow-amber-500/5">
@@ -80,7 +80,7 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
 
         {/* Card Form */}
         <div className="bg-[#0e1424] border border-slate-800 rounded-2xl p-6 shadow-2xl backdrop-blur-sm">
-          
+
           {/* Header Banner */}
           {isInvite ? (
             <div className="p-3.5 mb-5 rounded-xl bg-purple-500/10 border border-purple-500/30 text-center">
@@ -233,6 +233,38 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
             <div className="text-[11px] font-bold text-slate-200">Zero Delay</div>
             <div className="text-[10px] text-slate-400">Instant Progression</div>
           </div>
+        </div>
+
+        {/* Instagram Follow Tagline */}
+        <div className="mt-5 text-center">
+          <a
+            href="https://www.instagram.com/teamunnamed__/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-pink-500/10 via-purple-500/10 to-amber-500/10 border border-pink-500/30 hover:border-pink-400/60 transition group"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="w-4 h-4 text-pink-400 shrink-0 group-hover:scale-110 transition"
+            >
+              <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+              <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+              <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+            </svg>
+            <span className="text-xs text-slate-300">
+              Follow Us on Instagram{" "}
+              <strong className="text-transparent bg-clip-text bg-gradient-to-r from-pink-400 via-purple-400 to-amber-400 font-bold">
+                @teamunnamed__
+              </strong>{" "}
+              to know about more websites like this.
+            </span>
+          </a>
         </div>
 
       </div>

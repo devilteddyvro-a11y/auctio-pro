@@ -1,25 +1,26 @@
 import React, { useEffect, useState, useRef } from "react";
 import confetti from "canvas-confetti";
-import { 
-  Gavel, Clock, Flame, Sparkles, Volume2, VolumeX, AlertCircle, 
+import {
+  Gavel, Clock, Flame, Sparkles, Volume2, VolumeX, AlertCircle,
   MessageSquare, Send, Users, Shield, DollarSign, Globe, X, ChevronRight, UserCheck, Flag, Check, Layers
 } from "lucide-react";
 import { PlayerSetsPanel } from "./PlayerSetsPanel";
 
-export function LiveAuctionFloor({ 
-  room, 
-  teams, 
-  liveAuction, 
+export function LiveAuctionFloor({
+  room,
+  teams,
+  playerSets = [],
+  liveAuction,
   endBiddingVotes,
-  mySessionId, 
+  mySessionId,
   userName,
   chatMessages = [],
   onSendChat,
-  onPlaceBid, 
+  onPlaceBid,
   onVoteEndBidding,
-  onExerciseRTM, 
-  onDeclineRTM, 
-  onResumeAuction 
+  onExerciseRTM,
+  onDeclineRTM,
+  onResumeAuction
 }) {
   const myTeam = teams.find(t => t.ownerSessionId === mySessionId);
   const hasVotedEndBidding = Boolean(myTeam && endBiddingVotes?.votedTeamIds?.includes(myTeam.id));
@@ -89,16 +90,16 @@ export function LiveAuctionFloor({
     );
   }
 
-  const { 
-    currentPlayer, 
-    currentBid = 0, 
-    highestBidderTeamId, 
-    highestBidderTeamName, 
-    timer = 0, 
-    status, 
-    announcement, 
-    rtmFormerTeamId, 
-    rtmTimer 
+  const {
+    currentPlayer,
+    currentBid = 0,
+    highestBidderTeamId,
+    highestBidderTeamName,
+    timer = 0,
+    status,
+    announcement,
+    rtmFormerTeamId,
+    rtmTimer
   } = liveAuction;
 
   const isLeading = highestBidderTeamId === myTeam?.id;
@@ -132,7 +133,7 @@ export function LiveAuctionFloor({
   const reserveNeeded = neededFor18 * 0.30;
   const reserveOk = (myPurseRemaining - nextBid) >= reserveNeeded;
 
-  const canBid = myTeam && !isLeading && canAfford && overseasOk && squadOk && reserveOk && 
+  const canBid = myTeam && !isLeading && canAfford && overseasOk && squadOk && reserveOk &&
     (status === "BIDDING" || status === "GOING_1" || status === "GOING_2");
 
   let bidErrorReason = "";
@@ -148,7 +149,7 @@ export function LiveAuctionFloor({
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-4 space-y-5">
-      
+
       {/* Top Header: Voice Ticker Bar & Audio Control */}
       <div className="bg-[#0f172a]/90 border border-slate-800 rounded-2xl p-3.5 shadow-xl flex items-center justify-between gap-4 backdrop-blur-sm">
         <div className="flex items-center gap-3">
@@ -177,11 +178,10 @@ export function LiveAuctionFloor({
 
           <button
             onClick={() => setSoundEnabled(!soundEnabled)}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
-              soundEnabled
+            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${soundEnabled
                 ? "bg-amber-400/10 border-amber-400/30 text-amber-300"
                 : "bg-slate-800 border-slate-700 text-slate-400"
-            }`}
+              }`}
             title="Toggle Voice Announcements"
           >
             {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
@@ -216,11 +216,10 @@ export function LiveAuctionFloor({
           {myTeam && (
             <button
               onClick={() => onVoteEndBidding(!hasVotedEndBidding)}
-              className={`px-4 py-2 rounded-xl font-bold text-xs transition flex items-center gap-2 shadow ${
-                hasVotedEndBidding
+              className={`px-4 py-2 rounded-xl font-bold text-xs transition flex items-center gap-2 shadow ${hasVotedEndBidding
                   ? "bg-rose-500/20 border border-rose-500/50 text-rose-300 hover:bg-rose-500/30"
                   : "bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-400 hover:to-red-500 text-white shadow-rose-500/20 active:scale-95"
-              }`}
+                }`}
             >
               {hasVotedEndBidding ? (
                 <>
@@ -240,13 +239,13 @@ export function LiveAuctionFloor({
 
       {/* Main Floor Grid: Left = Wheel/Dial & Status, Right = Sidebar Tabs (Chat & Squads) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        
+
         {/* LEFT / CENTER: Circular Franchise Dial & Action Controls (8 cols) */}
         <div className="lg:col-span-8 space-y-5">
-          
+
           {/* Top Status Cards: Current Bid & Leading Bidder */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            
+
             {/* Card 1: Current Highest Bid */}
             <div className="bg-[#0f172a] border border-slate-800 rounded-2xl p-4 shadow-xl flex items-center justify-between relative overflow-hidden">
               <div className="absolute right-0 top-0 w-32 h-32 bg-amber-500/5 rounded-full blur-2xl pointer-events-none"></div>
@@ -264,13 +263,12 @@ export function LiveAuctionFloor({
 
               {/* Status Badge */}
               <div className="text-right">
-                <span className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wide border ${
-                  status === "GOING_2" ? "bg-rose-500/20 text-rose-300 border-rose-500/40 animate-pulse" :
-                  status === "GOING_1" ? "bg-amber-500/20 text-amber-300 border-amber-500/40" :
-                  status === "SOLD" ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" :
-                  status === "UNSOLD" ? "bg-slate-800 text-slate-400 border-slate-700" :
-                  "bg-sky-500/20 text-sky-300 border-sky-500/40"
-                }`}>
+                <span className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wide border ${status === "GOING_2" ? "bg-rose-500/20 text-rose-300 border-rose-500/40 animate-pulse" :
+                    status === "GOING_1" ? "bg-amber-500/20 text-amber-300 border-amber-500/40" :
+                      status === "SOLD" ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" :
+                        status === "UNSOLD" ? "bg-slate-800 text-slate-400 border-slate-700" :
+                          "bg-sky-500/20 text-sky-300 border-sky-500/40"
+                  }`}>
                   {status === "GOING_1" ? "Going Once" : status === "GOING_2" ? "Going Twice" : status}
                 </span>
                 <div className="text-xs text-slate-400 mt-2 font-mono flex items-center justify-end gap-1">
@@ -317,7 +315,7 @@ export function LiveAuctionFloor({
 
           {/* Center Stage: Circular Ring of 10 Franchises Around Active Player */}
           <div className="bg-[#0b101e] border border-slate-800 rounded-3xl p-6 shadow-2xl relative overflow-hidden">
-            
+
             <div className="text-center mb-2">
               <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
                 Tap any franchise badge to inspect their purse & squad
@@ -326,7 +324,7 @@ export function LiveAuctionFloor({
 
             {/* Circular Dial Container */}
             <div className="relative w-full max-w-[480px] h-[480px] mx-auto flex items-center justify-center my-4">
-              
+
               {/* Outer decorative orbit ring */}
               <div className="absolute inset-4 rounded-full border border-slate-800/80 pointer-events-none"></div>
               <div className="absolute inset-16 rounded-full border border-slate-800/40 pointer-events-none"></div>
@@ -337,7 +335,7 @@ export function LiveAuctionFloor({
                 // Calculate angle: 0 starts at 12 o'clock (-90 deg)
                 const angle = (index * (360 / total) - 90) * (Math.PI / 180);
                 // Radius in percentage from center (50%)
-                const radiusPercent = 38; 
+                const radiusPercent = 38;
                 const x = 50 + radiusPercent * Math.cos(angle);
                 const y = 50 + radiusPercent * Math.sin(angle);
 
@@ -352,13 +350,12 @@ export function LiveAuctionFloor({
                       setActiveTab("squad");
                     }}
                     style={{ left: `${x}%`, top: `${y}%` }}
-                    className={`absolute -translate-x-1/2 -translate-y-1/2 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl transition-all duration-300 flex flex-col items-center justify-center shadow-xl z-20 cursor-pointer ${
-                      isHighest
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl transition-all duration-300 flex flex-col items-center justify-center shadow-xl z-20 cursor-pointer ${isHighest
                         ? "bg-gradient-to-b from-amber-400 to-amber-600 text-slate-950 font-black ring-4 ring-amber-400/50 scale-110 shadow-amber-500/40 animate-pulse"
                         : isUserTeam
-                        ? "bg-slate-800 text-sky-200 border-2 border-sky-400 shadow-sky-500/20 hover:scale-105"
-                        : "bg-[#0e1628] text-slate-300 border border-slate-700/80 hover:border-slate-500 hover:scale-105"
-                    }`}
+                          ? "bg-slate-800 text-sky-200 border-2 border-sky-400 shadow-sky-500/20 hover:scale-105"
+                          : "bg-[#0e1628] text-slate-300 border border-slate-700/80 hover:border-slate-500 hover:scale-105"
+                      }`}
                     title={`Click to view ${team.name} squad & purse`}
                   >
                     <span className="text-base sm:text-lg leading-none">{team.logo_text || "🏏"}</span>
@@ -381,7 +378,7 @@ export function LiveAuctionFloor({
 
               {/* CENTER HUB: Active Player Card on the Block */}
               <div className="relative z-10 w-48 sm:w-56 p-4 rounded-3xl bg-[#0f172a] border-2 border-amber-400/40 shadow-2xl text-center flex flex-col items-center justify-center">
-                
+
                 {/* Overseas / Indian pill */}
                 <div className="mb-2">
                   {currentPlayer.is_overseas === 1 ? (
@@ -445,19 +442,18 @@ export function LiveAuctionFloor({
               <button
                 onClick={() => onPlaceBid(myTeam.id, myTeam.name)}
                 disabled={!canBid}
-                className={`w-full py-4 px-6 rounded-2xl font-black text-xl sm:text-2xl font-teko tracking-wider uppercase transition flex items-center justify-center gap-3 shadow-2xl active:scale-[0.98] ${
-                  canBid
+                className={`w-full py-4 px-6 rounded-2xl font-black text-xl sm:text-2xl font-teko tracking-wider uppercase transition flex items-center justify-center gap-3 shadow-2xl active:scale-[0.98] ${canBid
                     ? "bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 shadow-amber-500/30 ring-2 ring-amber-400/40 cursor-pointer"
                     : "bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/60"
-                }`}
+                  }`}
               >
                 <Gavel className="w-6 h-6" />
                 <span>
-                  {canBid 
-                    ? `Raise Bid to ₹${nextBid.toFixed(2)} Cr` 
-                    : isLeading 
-                    ? `You Hold The Current Bid (₹${currentBid.toFixed(2)} Cr)` 
-                    : "Paddle Inactive"}
+                  {canBid
+                    ? `Raise Bid to ₹${nextBid.toFixed(2)} Cr`
+                    : isLeading
+                      ? `You Hold The Current Bid (₹${currentBid.toFixed(2)} Cr)`
+                      : "Paddle Inactive"}
                 </span>
               </button>
 
@@ -475,16 +471,15 @@ export function LiveAuctionFloor({
 
         {/* RIGHT: Interactive Sidebar Tabs (Live Chat & Team Squad Inspector) (4 cols) */}
         <div className="lg:col-span-4 bg-[#0f172a] border border-slate-800 rounded-3xl p-5 shadow-2xl flex flex-col h-[650px]">
-          
+
           {/* Tab Selection Headers */}
           <div className="grid grid-cols-2 gap-2 p-1 bg-slate-900 border border-slate-800 rounded-2xl mb-4">
             <button
               onClick={() => setActiveTab("chat")}
-              className={`py-2 px-3 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition ${
-                activeTab === "chat"
+              className={`py-2 px-3 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition ${activeTab === "chat"
                   ? "bg-amber-400 text-slate-950 shadow"
                   : "text-slate-400 hover:text-slate-200"
-              }`}
+                }`}
             >
               <MessageSquare className="w-4 h-4" />
               <span>Room Chat</span>
@@ -494,11 +489,10 @@ export function LiveAuctionFloor({
                 setActiveTab("squad");
                 if (!selectedTeam) setSelectedTeam(teams[0]);
               }}
-              className={`py-2 px-3 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition ${
-                activeTab === "squad"
+              className={`py-2 px-3 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition ${activeTab === "squad"
                   ? "bg-amber-400 text-slate-950 shadow"
                   : "text-slate-400 hover:text-slate-200"
-              }`}
+                }`}
             >
               <Users className="w-4 h-4" />
               <span>Squad Inspector</span>
@@ -508,7 +502,7 @@ export function LiveAuctionFloor({
           {/* TAB 1: Real-Time Chat Room */}
           {activeTab === "chat" && (
             <div className="flex-1 flex flex-col justify-between overflow-hidden">
-              
+
               {/* Message History */}
               <div className="flex-1 overflow-y-auto space-y-3 pr-1 text-xs">
                 {chatMessages.length === 0 ? (
@@ -564,18 +558,17 @@ export function LiveAuctionFloor({
           {/* TAB 2: Team Squad Inspector */}
           {activeTab === "squad" && (
             <div className="flex-1 flex flex-col overflow-hidden">
-              
+
               {/* Franchise Quick Switcher Pills */}
               <div className="flex gap-1.5 overflow-x-auto pb-2 mb-3 scrollbar-none">
                 {teams.map(t => (
                   <button
                     key={t.id}
                     onClick={() => setSelectedTeam(t)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold font-teko uppercase transition shrink-0 ${
-                      (selectedTeam?.id || teams[0].id) === t.id
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold font-teko uppercase transition shrink-0 ${(selectedTeam?.id || teams[0].id) === t.id
                         ? "bg-amber-400 text-slate-950 shadow"
                         : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"
-                    }`}
+                      }`}
                   >
                     {t.short_name}
                   </button>
@@ -686,7 +679,7 @@ export function LiveAuctionFloor({
             </h3>
 
             <p className="text-xs text-slate-300 mt-1">
-              {currentPlayer.name} was on your 2026 roster. Do you want to match the winning bid of 
+              {currentPlayer.name} was on your 2026 roster. Do you want to match the winning bid of
               <strong className="text-amber-400 text-sm"> ₹{currentBid.toFixed(2)} Cr</strong>?
             </p>
 
@@ -717,7 +710,7 @@ export function LiveAuctionFloor({
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-4xl h-[85vh]">
             <PlayerSetsPanel
-              playerSets={room?.playerSets || []}
+              playerSets={playerSets}
               currentPlayerId={currentPlayer?.id}
               isModal={true}
               onClose={() => setSetsModalOpen(false)}

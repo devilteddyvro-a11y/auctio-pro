@@ -88,9 +88,9 @@ export class RoomManager {
       isMajority: votedTeamIds.length >= majorityNeeded
     };
 
-    // Query Player Sets with comprehensive auction statuses
+    // Query Player Sets with comprehensive auction statuses (including auction-sold players now in SQUAD)
     let rawAuctionPlayers = db.prepare(`
-      SELECT rp.id, rp.player_id, rp.status, rp.price, rp.current_team_id,
+      SELECT rp.id, rp.player_id, rp.status, rp.price, rp.current_team_id, rp.auction_order,
              COALESCE(rp.set_name, pl.set_name, 'Set 10: Accelerated Pool') as set_name,
              COALESCE(rp.set_number, pl.set_number, 10) as set_number,
              COALESCE(rp.set_order, pl.set_order, 1) as set_order,
@@ -100,7 +100,7 @@ export class RoomManager {
       FROM room_players rp
       JOIN players pl ON rp.player_id = pl.id
       LEFT JOIN teams t ON rp.current_team_id = t.id
-      WHERE rp.room_id = ? AND rp.status IN ('AUCTION_POOL', 'UNDER_HAMMER', 'SOLD', 'UNSOLD')
+      WHERE rp.room_id = ? AND (rp.status IN ('AUCTION_POOL', 'UNDER_HAMMER', 'SOLD', 'UNSOLD') OR (rp.status = 'SQUAD' AND rp.auction_order IS NOT NULL))
       ORDER BY rp.set_number ASC, rp.set_order ASC, rp.id ASC
     `).all(roomId);
 
@@ -136,7 +136,7 @@ export class RoomManager {
 
       let uiStatus = "Upcoming";
       if (p.status === "UNDER_HAMMER") uiStatus = "Currently Auctioning";
-      else if (p.status === "SOLD") uiStatus = "Sold";
+      else if (p.status === "SOLD" || (p.status === "SQUAD" && p.auction_order !== null)) uiStatus = "Sold";
       else if (p.status === "UNSOLD") uiStatus = "Unsold";
 
       setGroupsMap.get(sNum).players.push({
@@ -279,11 +279,11 @@ export class RoomManager {
     `).get(room.id, sessionId);
 
     if (existing) {
-      return { 
-        success: true, 
-        roomId: room.id, 
-        reconnected: true, 
-        isSpectator: existing.is_spectator === 1 
+      return {
+        success: true,
+        roomId: room.id,
+        reconnected: true,
+        isSpectator: existing.is_spectator === 1
       };
     }
 
@@ -291,9 +291,9 @@ export class RoomManager {
     if (isSpectator) {
       // Spectator restriction: close entry once auction has started
       if (room.phase === "AUCTION" || room.phase === "COMPLETED") {
-        return { 
-          success: false, 
-          error: "The auction has already started. Spectator entry is closed." 
+        return {
+          success: false,
+          error: "The auction has already started. Spectator entry is closed."
         };
       }
 
