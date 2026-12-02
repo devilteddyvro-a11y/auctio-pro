@@ -84,6 +84,7 @@ export class AutomatedAuctioneer {
       this.status = "FINISHED";
       this.announcement = "The IPL 2027 Auction has concluded! All sets are complete.";
       this.currentPlayer = null;
+      db.prepare("UPDATE rooms SET phase = 'COMPLETED', phase_ends_at = NULL WHERE id = ?").run(this.roomId);
       this.broadcastState();
       this.io.to(this.roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(this.roomId));
       return;
@@ -435,6 +436,7 @@ export class GameEngine {
     }
 
     const tradeId = crypto.randomUUID();
+    const nowTs = Date.now();
     db.prepare(`
       INSERT INTO trades (id, room_id, from_team_id, to_team_id, offered_player_ids, requested_player_ids, offered_cash, requested_cash, status, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
@@ -447,7 +449,27 @@ export class GameEngine {
       JSON.stringify(requestedPlayerIds || []),
       Number(offeredCash || 0),
       Number(requestedCash || 0),
-      Date.now()
+      nowTs
+    );
+
+    const toTeamRow = db.prepare("SELECT short_name, name FROM teams WHERE id = ?").get(toTeamId);
+    db.prepare(`
+      INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
+      VALUES (?, ?, 'TRADE_PROPOSED', ?, ?, ?)
+    `).run(
+      crypto.randomUUID(),
+      roomId,
+      fromTeamId,
+      JSON.stringify({
+        tradeId,
+        fromTeamId,
+        toTeamId,
+        toTeamName: toTeamRow?.name || toTeamId,
+        offeredCount: (offeredPlayerIds || []).length,
+        requestedCount: (requestedPlayerIds || []).length,
+        offeredCash: Number(offeredCash || 0)
+      }),
+      nowTs
     );
 
     return { success: true };
@@ -469,9 +491,20 @@ export class GameEngine {
     }
 
     let result = { success: false };
+    const fromTeamRow = db.prepare("SELECT short_name, name FROM teams WHERE id = ?").get(trade.from_team_id);
 
     if (!accept) {
       db.prepare("UPDATE trades SET status = 'REJECTED', resolved_at = ? WHERE id = ?").run(Date.now(), tradeId);
+      db.prepare(`
+        INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
+        VALUES (?, ?, 'TRADE_REJECTED', ?, ?, ?)
+      `).run(
+        crypto.randomUUID(),
+        roomId,
+        trade.to_team_id,
+        JSON.stringify({ tradeId, fromTeamId: trade.from_team_id, fromTeamName: fromTeamRow?.name || trade.from_team_id, toTeamId: trade.to_team_id }),
+        Date.now()
+      );
       return { success: true };
     }
 
@@ -504,7 +537,28 @@ export class GameEngine {
         db.prepare(`UPDATE room_purses SET trade_adjustments = trade_adjustments - ? WHERE room_id = ? AND team_id = ?`).run(trade.requested_cash, roomId, trade.to_team_id);
       }
 
+      // Recalculate purse_remaining preview after trade cash adjustments
+      db.prepare(`UPDATE room_purses SET purse_remaining = starting_purse - contract_deductions + trade_adjustments - auction_spent WHERE room_id = ? AND team_id IN (?, ?)`).run(roomId, trade.from_team_id, trade.to_team_id);
+
       db.prepare("UPDATE trades SET status = 'ACCEPTED', resolved_at = ? WHERE id = ?").run(Date.now(), tradeId);
+      db.prepare(`
+        INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
+        VALUES (?, ?, 'TRADE_ACCEPTED', ?, ?, ?)
+      `).run(
+        crypto.randomUUID(),
+        roomId,
+        trade.to_team_id,
+        JSON.stringify({
+          tradeId,
+          fromTeamId: trade.from_team_id,
+          fromTeamName: fromTeamRow?.name || trade.from_team_id,
+          toTeamId: trade.to_team_id,
+          offeredCount: offeredIds.length,
+          requestedCount: requestedIds.length,
+          offeredCash: trade.offered_cash
+        }),
+        Date.now()
+      );
       result = { success: true };
     });
 
@@ -575,6 +629,35 @@ export class GameEngine {
         SET retention_confirmed = 1
         WHERE room_id = ? AND session_id = ?
       `).run(roomId, sessionId);
+
+      // Update live purse deduction preview immediately for spectators & teams
+      const retainedCost = db.prepare(`
+        SELECT COALESCE(SUM(price), 0) as total
+        FROM room_players
+        WHERE room_id = ? AND current_team_id = ? AND status = 'SQUAD'
+      `).get(roomId, participant.team_id).total;
+
+      db.prepare(`
+        UPDATE room_purses
+        SET contract_deductions = ?,
+            purse_remaining = starting_purse - ? + trade_adjustments
+        WHERE room_id = ? AND team_id = ?
+      `).run(retainedCost, retainedCost, roomId, participant.team_id);
+
+      db.prepare(`
+        INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
+        VALUES (?, ?, 'RETENTION_CONFIRMED', ?, ?, ?)
+      `).run(
+        crypto.randomUUID(),
+        roomId,
+        participant.team_id,
+        JSON.stringify({
+          retainedCount: retainedPlayerIds.length,
+          releasedCount: releasedPlayerIds.length,
+          retainedCost
+        }),
+        Date.now()
+      );
     });
 
     tx();

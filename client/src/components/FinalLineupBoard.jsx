@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import confetti from "canvas-confetti";
-import { 
-  Trophy, Shield, Users, Check, AlertCircle, Sparkles, Edit3, Eye, 
-  Crown, Star, X, CheckCircle2, ChevronRight, AlertTriangle 
+import {
+  Trophy, Shield, Users, Check, AlertCircle, Sparkles, Edit3, Eye,
+  Crown, Star, X, CheckCircle2, ChevronRight, AlertTriangle,
+  GripVertical, ArrowUp, ArrowDown
 } from "lucide-react";
 
 // Exact 10 franchise layout sequence as drawn in user sketch:
@@ -15,20 +16,33 @@ export function FinalLineupBoard({
   room,
   teams = [],
   mySessionId,
+  isSpectator = false,
   onSubmitLineup
 }) {
   const [modalOpen, setModalOpen] = useState(false);
-  const [selectedXI, setSelectedXI] = useState([]); // Array of 11 player IDs
+  const [selectedXI, setSelectedXI] = useState([]); // Ordered array of 11 player IDs (Batting Order #1 to #11)
   const [captainId, setCaptainId] = useState(null);
   const [wicketkeeperId, setWicketkeeperId] = useState(null);
   const [selectedImpact, setSelectedImpact] = useState([]); // Array of 4 player IDs
   const [selectedSubs, setSelectedSubs] = useState([]); // Array of 2 player IDs
   const [validationError, setValidationError] = useState("");
+  const [inspectSquadTeam, setInspectSquadTeam] = useState(null);
 
-  const myTeam = teams.find(t => t.ownerSessionId === mySessionId);
+  // Drag-and-drop state inside builder modal
+  const [draggedIdx, setDraggedIdx] = useState(null);
+  const [dragOverIdx, setDragOverIdx] = useState(null);
+  const [draggedPoolPlayerId, setDraggedPoolPlayerId] = useState(null);
+
+  const myTeam = !isSpectator ? teams.find(t => t.ownerSessionId === mySessionId) : null;
   const mySquad = myTeam?.squad || [];
   const myLineup = myTeam?.lineup || null;
   const isEligible = mySquad.length >= 18;
+
+  // Quick lookup for mySquad by player_id
+  const mySquadMap = {};
+  for (const p of mySquad) {
+    mySquadMap[p.player_id] = p;
+  }
 
   // Initialize or edit modal state
   const handleOpenBuilder = () => {
@@ -48,7 +62,7 @@ export function FinalLineupBoard({
       const autoXI = mySquad.slice(0, 11).map(p => p.player_id);
       const autoImpact = mySquad.slice(11, 15).map(p => p.player_id);
       const autoSubs = mySquad.slice(15, 17).map(p => p.player_id);
-      
+
       const defaultWK = mySquad.find(p => autoXI.includes(p.player_id) && p.role === "Wicketkeeper")?.player_id || autoXI[0];
       const defaultC = autoXI.find(id => id !== defaultWK) || autoXI[0];
 
@@ -63,6 +77,84 @@ export function FinalLineupBoard({
     setModalOpen(true);
   };
 
+  // Reorder helper for Batting Order array
+  const reorderBattingOrder = (fromIndex, toIndex) => {
+    if (fromIndex === null || toIndex === null || fromIndex === toIndex) return;
+    if (toIndex < 0 || toIndex >= selectedXI.length) return;
+    setSelectedXI(prev => {
+      const updated = [...prev];
+      const [moved] = updated.splice(fromIndex, 1);
+      updated.splice(toIndex, 0, moved);
+      return updated;
+    });
+  };
+
+  // Drag handlers for Batting Order rows inside Builder Modal
+  const handleBattingDragStart = (e, index) => {
+    setDraggedIdx(index);
+    setDraggedPoolPlayerId(null);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", String(index));
+  };
+
+  const handleBattingDragOver = (e, index) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (dragOverIdx !== index) {
+      setDragOverIdx(index);
+    }
+  };
+
+  const handleBattingDrop = (e, dropIndex) => {
+    e.preventDefault();
+    // Case A: Reordering within Playing XI
+    if (draggedIdx !== null) {
+      reorderBattingOrder(draggedIdx, dropIndex);
+    }
+    // Case B: Dragging a player from Squad Pool directly into a batting slot
+    else if (draggedPoolPlayerId) {
+      if (selectedXI.includes(draggedPoolPlayerId)) {
+        const existingIdx = selectedXI.indexOf(draggedPoolPlayerId);
+        reorderBattingOrder(existingIdx, dropIndex);
+      } else {
+        if (selectedImpact.includes(draggedPoolPlayerId) || selectedSubs.includes(draggedPoolPlayerId)) {
+          setValidationError("Player is already in Impact or Substitutes. Remove them first.");
+        } else if (selectedXI.length >= 11) {
+          setValidationError("Playing XI is full (11 players). Remove one before inserting.");
+        } else {
+          setValidationError("");
+          setSelectedXI(prev => {
+            const updated = [...prev];
+            updated.splice(dropIndex, 0, draggedPoolPlayerId);
+            return updated;
+          });
+        }
+      }
+    }
+    setDraggedIdx(null);
+    setDragOverIdx(null);
+    setDraggedPoolPlayerId(null);
+  };
+
+  const handleBattingDragEnd = () => {
+    setDraggedIdx(null);
+    setDragOverIdx(null);
+    setDraggedPoolPlayerId(null);
+  };
+
+  // Direct live reorder on the owner's published TeamLineupCard
+  const handleQuickReorderPublishedXI = (newPlaying11Ids) => {
+    if (!myTeam || !myLineup) return;
+    onSubmitLineup({
+      teamId: myTeam.id,
+      playing11Ids: newPlaying11Ids,
+      captainId: myLineup.captain_id,
+      wicketkeeperId: myLineup.wicketkeeper_id,
+      impactPlayerIds: myLineup.impact_player_ids || [],
+      substituteIds: myLineup.substitute_ids || []
+    });
+  };
+
   // Toggle selection helpers
   const toggleXI = (playerId) => {
     setValidationError("");
@@ -75,7 +167,6 @@ export function FinalLineupBoard({
         setValidationError("Playing XI is full (11 players). Deselect one first.");
         return;
       }
-      // Cannot be in impact or subs
       if (selectedImpact.includes(playerId) || selectedSubs.includes(playerId)) {
         setValidationError("Player is already selected as an Impact or Substitute player.");
         return;
@@ -181,23 +272,31 @@ export function FinalLineupBoard({
 
   return (
     <div className="max-w-[1700px] mx-auto px-4 py-6 space-y-6">
-      
       {/* Top Banner: Stage Title & User Action */}
       <div className="bg-gradient-to-r from-[#0b101e] via-[#0f172a] to-[#0b101e] border-2 border-amber-400/30 rounded-3xl p-6 shadow-2xl relative overflow-hidden">
         <div className="absolute right-0 top-0 w-96 h-96 bg-amber-500/5 rounded-full blur-3xl pointer-events-none"></div>
 
         <div className="flex flex-wrap items-center justify-between gap-6 relative z-10">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/10 text-amber-400 border border-amber-400/20 text-xs font-semibold mb-2">
-              <Trophy className="w-3.5 h-3.5" />
-              <span>Official IPL 2027 Roster Board</span>
+            <div className="flex items-center gap-2 flex-wrap mb-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/10 text-amber-400 border border-amber-400/20 text-xs font-semibold">
+                <Trophy className="w-3.5 h-3.5" />
+                <span>Official IPL 2027 Roster Board</span>
+              </div>
+              {isSpectator && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/40 text-xs font-bold uppercase tracking-wider">
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Spectator Mode • Final Teams Live</span>
+                </div>
+              )}
             </div>
             <h1 className="text-3xl sm:text-4xl font-black text-white font-teko tracking-wide uppercase">
-              Final Team Lineups & Playing 11s
+              Final Team Lineups & Batting Orders
             </h1>
             <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
-              Auction concluded! Franchises with 18+ players have published their official Starting XI, 
+              Auction concluded! Franchises with 18+ players publish their official Starting XI in exact batting order (#1 to #11),
               4 Impact Players, and 2 Substitutes.
+              {myTeam && myLineup && " Tip: Drag & drop players directly on your card or in the builder to adjust batting order!"}
             </p>
           </div>
 
@@ -216,7 +315,7 @@ export function FinalLineupBoard({
                   className="px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 font-extrabold text-sm shadow-xl shadow-amber-500/20 active:scale-95 transition flex items-center gap-2 uppercase tracking-wider font-teko text-lg"
                 >
                   {myLineup ? <Edit3 className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
-                  <span>{myLineup ? `Edit ${myTeam.short_name} Lineup` : `Post Your Playing 17 (${myTeam.short_name})`}</span>
+                  <span>{myLineup ? `Edit ${myTeam.short_name} Lineup & Batting Order` : `Post Your Playing 17 (${myTeam.short_name})`}</span>
                 </button>
               ) : (
                 <div className="px-4 py-2.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-bold flex items-center gap-2">
@@ -231,7 +330,6 @@ export function FinalLineupBoard({
 
       {/* 10 FRANCHISES DISPLAY GRID (Hand-drawn layout): 2 Rows of 5 Columns */}
       <div className="space-y-6">
-        
         {/* ROW 1: CSK, RCB, MI, PBKS, RR */}
         <div>
           <div className="text-xs font-bold text-amber-400 uppercase tracking-widest mb-2 flex items-center gap-1.5">
@@ -239,11 +337,13 @@ export function FinalLineupBoard({
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 items-stretch">
             {row1Teams.map(team => (
-              <TeamLineupCard 
-                key={team.id} 
-                team={team} 
+              <TeamLineupCard
+                key={team.id}
+                team={team}
                 isMyTeam={team.id === myTeam?.id}
                 onOpenBuilder={handleOpenBuilder}
+                onReorderPublishedXI={team.id === myTeam?.id ? handleQuickReorderPublishedXI : null}
+                onInspectFullSquad={() => setInspectSquadTeam(team)}
               />
             ))}
           </div>
@@ -256,23 +356,23 @@ export function FinalLineupBoard({
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 items-stretch">
             {row2Teams.map(team => (
-              <TeamLineupCard 
-                key={team.id} 
-                team={team} 
+              <TeamLineupCard
+                key={team.id}
+                team={team}
                 isMyTeam={team.id === myTeam?.id}
                 onOpenBuilder={handleOpenBuilder}
+                onReorderPublishedXI={team.id === myTeam?.id ? handleQuickReorderPublishedXI : null}
+                onInspectFullSquad={() => setInspectSquadTeam(team)}
               />
             ))}
           </div>
         </div>
-
       </div>
 
-      {/* INTERACTIVE LINEUP BUILDER MODAL */}
+      {/* INTERACTIVE LINEUP & DRAG-AND-DROP BATTING ORDER BUILDER MODAL */}
       {modalOpen && myTeam && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-[#0b101e] border-2 border-amber-400/40 rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-            
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-[#0b101e] border-2 border-amber-400/40 rounded-3xl max-w-6xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
             {/* Modal Header */}
             <div className="px-6 py-4 bg-gradient-to-r from-slate-900 via-[#0f172a] to-slate-900 border-b border-slate-800 flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -281,10 +381,10 @@ export function FinalLineupBoard({
                 </div>
                 <div>
                   <h3 className="text-xl font-black text-white font-teko uppercase tracking-wide">
-                    Build Official Lineup — {myTeam.name}
+                    Build Official Lineup & Batting Order — {myTeam.name}
                   </h3>
                   <div className="text-xs text-slate-400">
-                    Select 11 for Starting XI, 4 Impact Players, and 2 Substitutes (Total: 17 of {mySquad.length})
+                    Select 11 starters on the left, then <strong className="text-amber-300">drag & drop</strong> on the right to set your exact Batting Order (#1 to #11)
                   </div>
                 </div>
               </div>
@@ -298,7 +398,7 @@ export function FinalLineupBoard({
 
             {/* Validation Banner if any */}
             {validationError && (
-              <div className="mx-6 mt-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-semibold flex items-center gap-2">
+              <div className="mx-6 mt-3 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-semibold flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
                 <span>{validationError}</span>
               </div>
@@ -306,14 +406,14 @@ export function FinalLineupBoard({
 
             {/* Selection Status Ticker */}
             <div className="px-6 py-3 bg-slate-900/60 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-4 text-xs">
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-4 flex-wrap">
                 <span className={`font-bold ${selectedXI.length === 11 ? "text-emerald-400" : "text-amber-400"}`}>
                   Playing XI: {selectedXI.length} / 11
                 </span>
                 <span className="text-slate-400">•</span>
                 <span className={`font-bold ${
-                  mySquad.filter(p => selectedXI.includes(p.player_id) && p.is_overseas === 1).length <= 4 
-                    ? "text-sky-400" 
+                  mySquad.filter(p => selectedXI.includes(p.player_id) && p.is_overseas === 1).length <= 4
+                    ? "text-sky-400"
                     : "text-rose-400"
                 }`}>
                   Overseas in XI: {mySquad.filter(p => selectedXI.includes(p.player_id) && p.is_overseas === 1).length} / 4 Max
@@ -328,142 +428,253 @@ export function FinalLineupBoard({
                 </span>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
                 <span className="text-slate-400">Roles:</span>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${captainId ? "bg-amber-400/20 text-amber-300" : "bg-slate-800 text-slate-500"}`}>
-                  👑 Captain: {mySquad.find(p => p.player_id === captainId)?.name || "Not set"}
+                  👑 Captain: {mySquadMap[captainId]?.name || "Not set"}
                 </span>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${wicketkeeperId ? "bg-sky-400/20 text-sky-300" : "bg-slate-800 text-slate-500"}`}>
-                  🧤 WK: {mySquad.find(p => p.player_id === wicketkeeperId)?.name || "Not set"}
+                  🧤 WK: {mySquadMap[wicketkeeperId]?.name || "Not set"}
                 </span>
               </div>
             </div>
 
-            {/* Player Selection Table */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-2">
-              <div className="grid grid-cols-1 gap-2">
-                {mySquad.map((player) => {
-                  const inXI = selectedXI.includes(player.player_id);
-                  const inImpact = selectedImpact.includes(player.player_id);
-                  const inSubs = selectedSubs.includes(player.player_id);
-                  const isC = captainId === player.player_id;
-                  const isWK = wicketkeeperId === player.player_id;
+            {/* 2-Column Interactive Workspace */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* LEFT COLUMN (7 Cols): Full Squad Pool Selection */}
+              <div className="lg:col-span-7 flex flex-col space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
+                    1. Squad Pool ({mySquad.length} Players) — Select XI, Impact & Subs
+                  </h4>
+                  <span className="text-[11px] text-slate-500">Click buttons or drag to XI</span>
+                </div>
 
-                  return (
-                    <div
-                      key={player.player_id}
-                      className={`p-3 rounded-2xl border transition flex flex-wrap items-center justify-between gap-3 ${
-                        inXI
-                          ? "bg-amber-500/10 border-amber-400/50"
-                          : inImpact
-                          ? "bg-purple-500/10 border-purple-500/40"
-                          : inSubs
-                          ? "bg-sky-500/10 border-sky-500/40"
-                          : "bg-slate-900/50 border-slate-800 hover:border-slate-700"
-                      }`}
-                    >
-                      {/* Left: Player Info */}
-                      <div className="flex items-center gap-3 min-w-[240px]">
-                        <div className="w-8 h-8 rounded-xl bg-slate-800 flex items-center justify-center text-sm shadow">
-                          {player.role === "Batter" ? "🏏" : player.role === "Bowler" ? "🎯" : player.role === "Wicketkeeper" ? "🧤" : "⚡"}
-                        </div>
-                        <div>
-                          <div className="text-sm font-bold text-white flex items-center gap-2">
-                            <span>{player.name}</span>
-                            {player.is_overseas === 1 && (
-                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 font-mono">
-                                ✈️ OS
-                              </span>
+                <div className="space-y-2 max-h-[52vh] overflow-y-auto pr-1 custom-scrollbar">
+                  {mySquad.map((player) => {
+                    const xiPosition = selectedXI.indexOf(player.player_id);
+                    const inXI = xiPosition !== -1;
+                    const inImpact = selectedImpact.includes(player.player_id);
+                    const inSubs = selectedSubs.includes(player.player_id);
+
+                    return (
+                      <div
+                        key={player.player_id}
+                        draggable={!inImpact && !inSubs}
+                        onDragStart={() => {
+                          setDraggedPoolPlayerId(player.player_id);
+                          setDraggedIdx(null);
+                        }}
+                        onDragEnd={handleBattingDragEnd}
+                        className={`p-2.5 rounded-2xl border transition flex flex-wrap items-center justify-between gap-2 ${
+                          inXI
+                            ? "bg-amber-500/10 border-amber-400/50"
+                            : inImpact
+                            ? "bg-purple-500/10 border-purple-500/40"
+                            : inSubs
+                            ? "bg-sky-500/10 border-sky-500/40"
+                            : "bg-slate-900/50 border-slate-800 hover:border-slate-700"
+                        }`}
+                      >
+                        {/* Player Info */}
+                        <div className="flex items-center gap-2.5 min-w-[190px]">
+                          <div className="w-8 h-8 rounded-xl bg-slate-800 flex items-center justify-center text-sm shadow shrink-0">
+                            {inXI ? (
+                              <span className="text-xs font-black text-amber-400 font-mono">#{xiPosition + 1}</span>
+                            ) : (
+                              player.role === "Batter" ? "🏏" : player.role === "Bowler" ? "🎯" : player.role === "Wicketkeeper" ? "🧤" : "⚡"
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-400">
-                            {player.role} • {player.country} • ₹{player.price?.toFixed(2)} Cr
+                          <div className="min-w-0">
+                            <div className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
+                              <span className="truncate">{player.name}</span>
+                              {player.is_overseas === 1 && (
+                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 font-mono shrink-0">
+                                  ✈️ OS
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {player.role} • ₹{player.price?.toFixed(2)} Cr
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      {/* Middle: Captain / WK Designation (Only active if in Playing XI) */}
-                      {inXI && (
-                        <div className="flex items-center gap-2">
+                        {/* Slot Assignment Buttons */}
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setCaptainId(isC ? null : player.player_id)}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition ${
-                              isC
-                                ? "bg-amber-400 text-slate-950 shadow shadow-amber-400/30"
-                                : "bg-slate-800 text-slate-400 hover:text-amber-300"
+                            onClick={() => toggleXI(player.player_id)}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${
+                              inXI
+                                ? "bg-amber-400 text-slate-950 shadow"
+                                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
                             }`}
-                            title="Designate as Captain"
                           >
-                            <Crown className="w-3.5 h-3.5" />
-                            <span>{isC ? "Captain (C)" : "Set C"}</span>
+                            {inXI ? `✓ XI (#${xiPosition + 1})` : "+ XI"}
                           </button>
 
                           <button
                             type="button"
-                            onClick={() => setWicketkeeperId(isWK ? null : player.player_id)}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition ${
-                              isWK
-                                ? "bg-sky-400 text-slate-950 shadow shadow-sky-400/30"
-                                : "bg-slate-800 text-slate-400 hover:text-sky-300"
+                            onClick={() => toggleImpact(player.player_id)}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${
+                              inImpact
+                                ? "bg-purple-500 text-white shadow"
+                                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
                             }`}
-                            title="Designate as Wicketkeeper"
                           >
-                            <span>🧤</span>
-                            <span>{isWK ? "Keeper (WK)" : "Set WK"}</span>
+                            {inImpact ? "✓ Impact" : "+ Impact"}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => toggleSub(player.player_id)}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${
+                              inSubs
+                                ? "bg-sky-500 text-slate-950 shadow"
+                                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                            }`}
+                          >
+                            {inSubs ? "✓ Sub" : "+ Sub"}
                           </button>
                         </div>
-                      )}
-
-                      {/* Right: Slot Assignment Buttons */}
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => toggleXI(player.player_id)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                            inXI
-                              ? "bg-amber-400 text-slate-950 shadow"
-                              : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                          }`}
-                        >
-                          {inXI ? "✓ Playing XI" : "+ Playing XI"}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => toggleImpact(player.player_id)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                            inImpact
-                              ? "bg-purple-500 text-white shadow"
-                              : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                          }`}
-                        >
-                          {inImpact ? "✓ Impact" : "+ Impact"}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => toggleSub(player.player_id)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                            inSubs
-                              ? "bg-sky-500 text-slate-950 shadow"
-                              : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                          }`}
-                        >
-                          {inSubs ? "✓ Sub" : "+ Sub"}
-                        </button>
                       </div>
+                    );
+                  })}
+                </div>
+              </div>
 
+              {/* RIGHT COLUMN (5 Cols): Drag-and-Drop Batting Order (#1 to #11) */}
+              <div className="lg:col-span-5 flex flex-col space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                    <GripVertical className="w-4 h-4" />
+                    <span>2. Batting Order (Drag & Drop #1–#11)</span>
+                  </h4>
+                  <span className="text-[11px] text-slate-400 font-mono">
+                    {selectedXI.length}/11 Starters
+                  </span>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-slate-950/80 border border-amber-500/30 space-y-1.5 max-h-[52vh] overflow-y-auto custom-scrollbar">
+                  {selectedXI.length === 0 ? (
+                    <div
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => handleBattingDrop(e, 0)}
+                      className="py-14 px-4 text-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-xl"
+                    >
+                      Select players with <strong className="text-amber-400">+ XI</strong> on the left or drag them here to build your batting order.
                     </div>
-                  );
-                })}
+                  ) : (
+                    selectedXI.map((playerId, idx) => {
+                      const player = mySquadMap[playerId];
+                      if (!player) return null;
+                      const isC = captainId === playerId;
+                      const isWK = wicketkeeperId === playerId;
+                      const isDraggingThis = draggedIdx === idx;
+                      const isDropTarget = dragOverIdx === idx && draggedIdx !== idx;
+
+                      return (
+                        <div
+                          key={playerId}
+                          draggable
+                          onDragStart={(e) => handleBattingDragStart(e, idx)}
+                          onDragOver={(e) => handleBattingDragOver(e, idx)}
+                          onDrop={(e) => handleBattingDrop(e, idx)}
+                          onDragEnd={handleBattingDragEnd}
+                          className={`p-2 rounded-xl border flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing select-none transition ${
+                            isDraggingThis
+                              ? "opacity-40 border-amber-400 bg-amber-500/10"
+                              : isDropTarget
+                              ? "border-amber-400 bg-amber-500/20 ring-2 ring-amber-400/50 scale-[1.01]"
+                              : "bg-slate-900 border-slate-800 hover:border-amber-500/40"
+                          }`}
+                        >
+                          {/* Drag Handle + Batting Number + Name */}
+                          <div className="flex items-center gap-2 min-w-0">
+                            <GripVertical className="w-4 h-4 text-slate-500 hover:text-amber-400 shrink-0" />
+                            <span className="w-6 h-6 rounded-lg bg-amber-400/15 border border-amber-400/30 text-amber-300 font-mono font-black text-[11px] flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                                <span className="truncate">{player.name}</span>
+                                {player.is_overseas === 1 && <span className="text-[10px] shrink-0">✈️</span>}
+                              </div>
+                              <div className="text-[10px] text-slate-400">
+                                {idx <= 1 ? "Opener" : idx <= 4 ? "Middle Order" : idx <= 6 ? "Finisher / AR" : "Tail / Bowler"} • {player.role}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* C / WK Badges + Up/Down Touch Controls + Remove */}
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setCaptainId(isC ? null : playerId)}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-black transition ${
+                                isC
+                                  ? "bg-amber-400 text-slate-950 shadow"
+                                  : "bg-slate-800 text-slate-400 hover:text-amber-300"
+                              }`}
+                              title="Designate Captain (C)"
+                            >
+                              C
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setWicketkeeperId(isWK ? null : playerId)}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-black transition ${
+                                isWK
+                                  ? "bg-sky-400 text-slate-950 shadow"
+                                  : "bg-slate-800 text-slate-400 hover:text-sky-300"
+                              }`}
+                              title="Designate Wicketkeeper (WK)"
+                            >
+                              WK
+                            </button>
+
+                            {/* Mobile / Touch Up & Down fallback buttons */}
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => reorderBattingOrder(idx, idx - 1)}
+                              className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300"
+                              title="Move Up in Batting Order"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === selectedXI.length - 1}
+                              onClick={() => reorderBattingOrder(idx, idx + 1)}
+                              className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300"
+                              title="Move Down in Batting Order"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => toggleXI(playerId)}
+                              className="p-1 rounded bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400"
+                              title="Remove from XI"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             </div>
 
             {/* Modal Footer */}
-            <div className="px-6 py-4 bg-[#0a0f1d] border-t border-slate-800 flex items-center justify-between">
+            <div className="px-6 py-4 bg-[#0a0f1d] border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-slate-400">
-                11 in XI + 4 Impact + 2 Subs = 17 players total.
+                Drag players in the right panel (or tap ↑/↓) to set your exact #1–#11 batting order before publishing.
               </div>
               <div className="flex items-center gap-3">
                 <button
@@ -479,24 +690,65 @@ export function FinalLineupBoard({
                   className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-xs uppercase tracking-wider shadow-lg shadow-emerald-500/20 active:scale-95 transition flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4 stroke-[3]" />
-                  <span>Publish Lineup</span>
+                  <span>Publish Lineup & Batting Order</span>
                 </button>
               </div>
             </div>
-
           </div>
         </div>
       )}
 
+      {/* FULL SQUAD INSPECTOR MODAL (Accessible to both Participants & Spectators) */}
+      {inspectSquadTeam && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+              <div className="flex items-center gap-3">
+                <span className="text-2xl">{inspectSquadTeam.logo_text || "🏏"}</span>
+                <div>
+                  <h3 className="font-bold text-white text-base">{inspectSquadTeam.name} — Full Squad</h3>
+                  <p className="text-xs text-slate-400">
+                    {inspectSquadTeam.squad?.length || 0} Total Players • Purse Left: ₹{Number(inspectSquadTeam.purse?.purse_remaining ?? 0).toFixed(2)} Cr
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setInspectSquadTeam(null)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto space-y-2 flex-1 custom-scrollbar">
+              {(inspectSquadTeam.squad || []).map(p => (
+                <div key={p.id} className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between text-xs">
+                  <div>
+                    <div className="font-bold text-white">
+                      {p.name} {p.is_overseas === 1 ? "✈️" : ""}
+                    </div>
+                    <div className="text-[11px] text-slate-400">{p.role} • {p.country}</div>
+                  </div>
+                  <div className="font-mono font-bold text-emerald-400">
+                    ₹{Number(p.price || 0.30).toFixed(2)} Cr
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-// INDIVIDUAL TEAM COLUMN CARD (Matches User Sketch)
-function TeamLineupCard({ team, isMyTeam, onOpenBuilder }) {
+// INDIVIDUAL TEAM COLUMN CARD (Matches User Sketch + Supports Live Drag-and-Drop Batting Order for Team Owner)
+function TeamLineupCard({ team, isMyTeam, onOpenBuilder, onReorderPublishedXI, onInspectFullSquad }) {
   const squad = team.squad || [];
   const lineup = team.lineup || null;
   const isEligible = squad.length >= 18;
+
+  const [cardDragIdx, setCardDragIdx] = useState(null);
+  const [cardDragOverIdx, setCardDragOverIdx] = useState(null);
 
   // Resolve player objects
   const squadMap = {};
@@ -504,9 +756,27 @@ function TeamLineupCard({ team, isMyTeam, onOpenBuilder }) {
     squadMap[p.player_id] = p;
   }
 
-  const playing11Players = lineup?.playing_11_ids?.map(id => squadMap[id]).filter(Boolean) || [];
+  const playing11Ids = lineup?.playing_11_ids || [];
+  const playing11Players = playing11Ids.map(id => squadMap[id]).filter(Boolean);
   const impactPlayers = lineup?.impact_player_ids?.map(id => squadMap[id]).filter(Boolean) || [];
   const substitutePlayers = lineup?.substitute_ids?.map(id => squadMap[id]).filter(Boolean) || [];
+
+  const canDragCardRows = Boolean(isMyTeam && onReorderPublishedXI && playing11Ids.length === 11);
+
+  const handleCardDrop = (e, dropIdx) => {
+    e.preventDefault();
+    if (!canDragCardRows || cardDragIdx === null || cardDragIdx === dropIdx) {
+      setCardDragIdx(null);
+      setCardDragOverIdx(null);
+      return;
+    }
+    const reordered = [...playing11Ids];
+    const [moved] = reordered.splice(cardDragIdx, 1);
+    reordered.splice(dropIdx, 0, moved);
+    setCardDragIdx(null);
+    setCardDragOverIdx(null);
+    onReorderPublishedXI(reordered);
+  };
 
   return (
     <div
@@ -533,13 +803,16 @@ function TeamLineupCard({ team, isMyTeam, onOpenBuilder }) {
             </div>
           </div>
 
-          <div className="text-right">
-            <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-bold ${
-              isEligible ? "bg-slate-800 text-slate-300" : "bg-rose-500/20 text-rose-300 border border-rose-500/30"
-            }`}>
-              {squad.length} Players
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={onInspectFullSquad}
+            title="Click to inspect full squad"
+            className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-bold transition hover:scale-105 ${
+              isEligible ? "bg-slate-800 hover:bg-slate-700 text-slate-300" : "bg-rose-500/20 text-rose-300 border border-rose-500/30"
+            }`}
+          >
+            {squad.length} Players
+          </button>
         </div>
 
         <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
@@ -554,9 +827,7 @@ function TeamLineupCard({ team, isMyTeam, onOpenBuilder }) {
 
       {/* Body: Player List or Ineligible Banner */}
       <div className="p-3.5 flex-1 flex flex-col justify-between text-xs space-y-3">
-        
         {!isEligible ? (
-          /* Case 1: Ineligible (< 18 players) */
           <div className="py-10 px-3 text-center rounded-2xl bg-rose-500/5 border border-rose-500/20 space-y-2">
             <AlertTriangle className="w-8 h-8 text-rose-400 mx-auto" />
             <div className="text-xs font-bold text-rose-300 uppercase tracking-wider">
@@ -567,13 +838,11 @@ function TeamLineupCard({ team, isMyTeam, onOpenBuilder }) {
             </p>
           </div>
         ) : lineup ? (
-          /* Case 2: Lineup Published */
           <div className="space-y-3">
-            
-            {/* Playing XI List */}
+            {/* Playing XI Batting Order List */}
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400 mb-1.5 flex items-center justify-between">
-                <span>Playing XI (11)</span>
+                <span>Batting Order XI {canDragCardRows ? "(Drag)" : "(11)"}</span>
                 <span className="text-slate-500 font-mono text-[9px]">
                   OS: {playing11Players.filter(p => p.is_overseas === 1).length}/4
                 </span>
@@ -583,14 +852,36 @@ function TeamLineupCard({ team, isMyTeam, onOpenBuilder }) {
                 {playing11Players.map((player, idx) => {
                   const isC = lineup.captain_id === player.player_id;
                   const isWK = lineup.wicketkeeper_id === player.player_id;
+                  const isCardDropTarget = canDragCardRows && cardDragOverIdx === idx && cardDragIdx !== idx;
 
                   return (
                     <div
                       key={player.player_id}
-                      className="px-2 py-1 rounded-lg bg-slate-900/80 border border-slate-800/80 flex items-center justify-between text-[11px]"
+                      draggable={canDragCardRows}
+                      onDragStart={() => canDragCardRows && setCardDragIdx(idx)}
+                      onDragOver={(e) => {
+                        if (!canDragCardRows) return;
+                        e.preventDefault();
+                        if (cardDragOverIdx !== idx) setCardDragOverIdx(idx);
+                      }}
+                      onDrop={(e) => handleCardDrop(e, idx)}
+                      onDragEnd={() => {
+                        setCardDragIdx(null);
+                        setCardDragOverIdx(null);
+                      }}
+                      className={`px-2 py-1 rounded-lg border flex items-center justify-between text-[11px] transition ${
+                        canDragCardRows ? "cursor-grab active:cursor-grabbing select-none" : ""
+                      } ${
+                        isCardDropTarget
+                          ? "bg-amber-500/20 border-amber-400 ring-1 ring-amber-400"
+                          : "bg-slate-900/80 border-slate-800/80"
+                      }`}
                     >
                       <div className="flex items-center gap-1.5 truncate">
-                        <span className="text-[9px] font-mono text-slate-500 w-3">{idx + 1}.</span>
+                        {canDragCardRows && (
+                          <GripVertical className="w-3 h-3 text-slate-500 shrink-0" />
+                        )}
+                        <span className="text-[9px] font-mono text-amber-400/90 font-bold w-3.5">{idx + 1}.</span>
                         <span className="text-slate-100 font-medium truncate">{player.name}</span>
                         {player.is_overseas === 1 && (
                           <span className="text-[8px] text-sky-400">✈️</span>
@@ -642,17 +933,15 @@ function TeamLineupCard({ team, isMyTeam, onOpenBuilder }) {
                 ))}
               </div>
             </div>
-
           </div>
         ) : (
-          /* Case 3: Eligible but Not Published yet */
           <div className="py-12 px-3 text-center rounded-2xl bg-slate-900/40 border border-slate-800/80 space-y-2">
             <Sparkles className="w-6 h-6 text-slate-500 mx-auto animate-pulse" />
             <div className="text-xs font-semibold text-slate-300">
               {isMyTeam ? "You haven't posted your 11 yet" : "Drafting Lineup..."}
             </div>
             <p className="text-[10px] text-slate-500">
-              {isMyTeam ? "Pick 11 starting players, 4 impact, and 2 substitutes to share." : "Waiting for owner to publish official team."}
+              {isMyTeam ? "Pick 11 starting players, set batting order, 4 impact, and 2 substitutes." : "Waiting for owner to publish official team."}
             </p>
             {isMyTeam && (
               <button
@@ -664,7 +953,6 @@ function TeamLineupCard({ team, isMyTeam, onOpenBuilder }) {
             )}
           </div>
         )}
-
       </div>
 
       {/* Card Footer */}
@@ -684,8 +972,6 @@ function TeamLineupCard({ team, isMyTeam, onOpenBuilder }) {
           </span>
         )}
       </div>
-
     </div>
   );
 }
-

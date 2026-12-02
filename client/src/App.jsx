@@ -118,13 +118,17 @@ export default function App() {
           if (data && data.room && data.room.phase !== "ENDED") {
             setRoomData(prev => {
               if (!prev) return data;
-              // Detect phase change, participant count change, or claim change
+              // Detect phase, participant, claim, retention, trade, or lineup changes
               const phaseChanged = prev.room.phase !== data.room.phase;
               const participantsChanged = prev.participants.length !== data.participants.length;
               const claimsChanged = prev.teams.some((t, i) => t.claimed !== data.teams[i]?.claimed);
               const retentionsChanged = prev.teams.some((t, i) => t.retentionConfirmed !== data.teams[i]?.retentionConfirmed);
+              const tradesChanged =
+                (prev.trades || []).length !== (data.trades || []).length ||
+                (prev.trades || []).some((tr, i) => tr.status !== data.trades?.[i]?.status);
+              const lineupsChanged = JSON.stringify(prev.lineups || {}) !== JSON.stringify(data.lineups || {});
 
-              if (phaseChanged || participantsChanged || claimsChanged || retentionsChanged) {
+              if (phaseChanged || participantsChanged || claimsChanged || retentionsChanged || tradesChanged || lineupsChanged) {
                 return data;
               }
               return prev;
@@ -314,6 +318,7 @@ export default function App() {
             room={roomData.room}
             teams={roomData.teams}
             mySessionId={sessionId}
+            isSpectator={true}
             onSubmitLineup={() => {}}
           />
         </div>
@@ -324,6 +329,8 @@ export default function App() {
       <SpectatorDashboard
         room={roomData.room}
         teams={roomData.teams}
+        participants={roomData.participants || []}
+        trades={roomData.trades || []}
         liveAuction={liveAuction || roomData.liveAuction}
         playerSets={roomData.playerSets || []}
         activityLog={roomData.activityLog || []}

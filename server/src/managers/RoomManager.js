@@ -39,14 +39,33 @@ export class RoomManager {
       }
     }
 
+    // Build fast room-wide player lookup for resolving trade player details across any phase
+    const allRoomPlayers = db.prepare(`
+      SELECT rp.id, rp.player_id, rp.price, pl.name, pl.role, pl.country, pl.is_overseas,
+             COALESCE(rp.image_url, pl.image_url) as image_url
+      FROM room_players rp
+      JOIN players pl ON rp.player_id = pl.id
+      WHERE rp.room_id = ?
+    `).all(roomId);
+    const roomPlayerById = {};
+    for (const rp of allRoomPlayers) {
+      roomPlayerById[rp.id] = rp;
+    }
+
     // Attach squad and purse to each team
     const teamsWithSquads = teams.map(team => {
       const squad = db.prepare(`
-        SELECT rp.*, pl.name, pl.role, pl.country, pl.is_overseas, pl.acquisition_type as orig_acq
+        SELECT rp.*, pl.name, pl.role, pl.country, pl.is_overseas, pl.acquisition_type as orig_acq,
+               COALESCE(rp.image_url, pl.image_url) as image_url
         FROM room_players rp
         JOIN players pl ON rp.player_id = pl.id
         WHERE rp.room_id = ? AND rp.current_team_id = ? AND rp.status = 'SQUAD'
       `).all(roomId, team.id);
+
+      const releasedCount = db.prepare(`
+        SELECT COUNT(*) as c FROM room_players
+        WHERE room_id = ? AND former_team_id = ? AND (current_team_id IS NULL OR current_team_id != ?)
+      `).get(roomId, team.id, team.id).c;
 
       const claimedBy = participants.find(p => p.team_id === team.id);
 
@@ -58,6 +77,7 @@ export class RoomManager {
         retentionConfirmed: !!claimedBy && claimedBy.retention_confirmed === 1,
         hasVotedEndBidding: !!claimedBy && claimedBy.vote_end_bidding === 1,
         squad,
+        releasedCount,
         overseasCount: squad.filter(s => s.is_overseas === 1).length,
         squadSize: squad.length,
         isEligible: squad.length >= 18,
@@ -66,9 +86,36 @@ export class RoomManager {
       };
     });
 
-    const activeTrades = db.prepare(`
-      SELECT * FROM trades WHERE room_id = ? ORDER BY created_at DESC LIMIT 20
+    const teamInfoMap = {};
+    for (const t of teamsWithSquads) {
+      teamInfoMap[t.id] = {
+        id: t.id,
+        name: t.name,
+        short_name: t.short_name,
+        color: t.color,
+        logo_text: t.logo_text,
+        ownerName: t.ownerName
+      };
+    }
+
+    const rawTrades = db.prepare(`
+      SELECT * FROM trades WHERE room_id = ? ORDER BY created_at DESC LIMIT 100
     `).all(roomId);
+
+    const activeTrades = rawTrades.map(tr => {
+      let offeredIds = [];
+      let requestedIds = [];
+      try { offeredIds = JSON.parse(tr.offered_player_ids || "[]"); } catch (e) { offeredIds = []; }
+      try { requestedIds = JSON.parse(tr.requested_player_ids || "[]"); } catch (e) { requestedIds = []; }
+
+      return {
+        ...tr,
+        offeredPlayers: offeredIds.map(id => roomPlayerById[id]).filter(Boolean),
+        requestedPlayers: requestedIds.map(id => roomPlayerById[id]).filter(Boolean),
+        fromTeam: teamInfoMap[tr.from_team_id] || { id: tr.from_team_id, name: tr.from_team_id, short_name: tr.from_team_id },
+        toTeam: teamInfoMap[tr.to_team_id] || { id: tr.to_team_id, name: tr.to_team_id, short_name: tr.to_team_id }
+      };
+    });
 
     const liveAuction = liveAuctionRooms.get(roomId) || null;
 
