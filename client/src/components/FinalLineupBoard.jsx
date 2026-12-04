@@ -58,10 +58,49 @@ export function FinalLineupBoard({
       setSelectedImpact(myLineup.impact_player_ids || []);
       setSelectedSubs(myLineup.substitute_ids || []);
     } else {
-      // Auto-populate initial 11, 4 impact, 2 subs from squad as smart defaults
-      const autoXI = mySquad.slice(0, 11).map(p => p.player_id);
-      const autoImpact = mySquad.slice(11, 15).map(p => p.player_id);
-      const autoSubs = mySquad.slice(15, 17).map(p => p.player_id);
+      // Auto-populate initial 11 (max 4 OS), 4 impact (max 1 OS), 2 subs as valid defaults
+      const autoXI = [];
+      let xiOs = 0;
+      for (const p of mySquad) {
+        if (autoXI.length >= 11) break;
+        if (p.is_overseas === 1) {
+          if (xiOs < 4) {
+            autoXI.push(p.player_id);
+            xiOs++;
+          }
+        } else {
+          autoXI.push(p.player_id);
+        }
+      }
+      // Fill if squad had fewer than 7 domestic players
+      for (const p of mySquad) {
+        if (autoXI.length >= 11) break;
+        if (!autoXI.includes(p.player_id)) autoXI.push(p.player_id);
+      }
+
+      const remainingAfterXI = mySquad.filter(p => !autoXI.includes(p.player_id));
+      const autoImpact = [];
+      let impactOs = 0;
+      for (const p of remainingAfterXI) {
+        if (autoImpact.length >= 4) break;
+        if (p.is_overseas === 1) {
+          if (impactOs < 1) {
+            autoImpact.push(p.player_id);
+            impactOs++;
+          }
+        } else {
+          autoImpact.push(p.player_id);
+        }
+      }
+      for (const p of remainingAfterXI) {
+        if (autoImpact.length >= 4) break;
+        if (!autoImpact.includes(p.player_id)) autoImpact.push(p.player_id);
+      }
+
+      const autoSubs = remainingAfterXI
+        .filter(p => !autoImpact.includes(p.player_id))
+        .slice(0, 2)
+        .map(p => p.player_id);
 
       const defaultWK = mySquad.find(p => autoXI.includes(p.player_id) && p.role === "Wicketkeeper")?.player_id || autoXI[0];
       const defaultC = autoXI.find(id => id !== defaultWK) || autoXI[0];
@@ -188,6 +227,12 @@ export function FinalLineupBoard({
         setValidationError("Player is already selected in Playing XI or Substitutes.");
         return;
       }
+      const candidate = mySquadMap[playerId];
+      const currentImpactOS = mySquad.filter(p => selectedImpact.includes(p.player_id) && p.is_overseas === 1).length;
+      if (candidate?.is_overseas === 1 && currentImpactOS >= 1) {
+        setValidationError("Impact Players can contain only 1 overseas player (1/1 already selected).");
+        return;
+      }
       setSelectedImpact(prev => [...prev, playerId]);
     }
   };
@@ -234,6 +279,12 @@ export function FinalLineupBoard({
 
     if (selectedImpact.length !== 4) {
       setValidationError("You must select exactly 4 Impact Players.");
+      return;
+    }
+
+    const overseasInImpact = mySquad.filter(p => selectedImpact.includes(p.player_id) && p.is_overseas === 1).length;
+    if (overseasInImpact > 1) {
+      setValidationError(`Maximum 1 overseas player allowed in Impact Players. Currently selected: ${overseasInImpact}`);
       return;
     }
 
@@ -421,6 +472,14 @@ export function FinalLineupBoard({
                 <span className="text-slate-400">•</span>
                 <span className={`font-bold ${selectedImpact.length === 4 ? "text-emerald-400" : "text-purple-400"}`}>
                   Impact: {selectedImpact.length} / 4
+                </span>
+                <span className="text-slate-400">•</span>
+                <span className={`font-bold ${
+                  mySquad.filter(p => selectedImpact.includes(p.player_id) && p.is_overseas === 1).length <= 1
+                    ? "text-purple-300"
+                    : "text-rose-400"
+                }`}>
+                  Impact OS: {mySquad.filter(p => selectedImpact.includes(p.player_id) && p.is_overseas === 1).length} / 1 Max
                 </span>
                 <span className="text-slate-400">•</span>
                 <span className={`font-bold ${selectedSubs.length === 2 ? "text-emerald-400" : "text-slate-300"}`}>

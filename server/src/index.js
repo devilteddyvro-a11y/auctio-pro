@@ -521,6 +521,12 @@ io.on("connection", (socket) => {
       return;
     }
 
+    const overseasInImpact = squad.filter(p => impactPlayerIds.includes(p.player_id) && p.is_overseas === 1).length;
+    if (overseasInImpact > 1) {
+      socket.emit("ACTION_ERROR", `Impact Players cannot have more than 1 overseas player (Selected: ${overseasInImpact}).`);
+      return;
+    }
+
     const allSelected = [...playing11Ids, ...impactPlayerIds, ...substituteIds];
     const uniqueSelected = new Set(allSelected);
     if (uniqueSelected.size !== 17) {
