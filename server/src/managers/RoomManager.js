@@ -441,26 +441,66 @@ export class RoomManager {
       return { success: true, roomId: room.id, isSpectator: true, reconnected: false };
     }
 
-    // Participant Entry Handling
-    const participantCount = db.prepare(`
-      SELECT COUNT(*) as c FROM room_participants WHERE room_id = ? AND is_spectator = 0
-    `).get(room.id).c;
-
-    if (participantCount >= 10) {
-      return { success: false, error: "This room is full. All 10 team slots are already occupied." };
-    }
-
     if (room.phase !== "LOBBY") {
-      return { success: false, error: "This room has already started and is no longer accepting new participants." };
+      return {
+        success: false,
+        error:
+          room.phase === "AUCTION" || room.phase === "COMPLETED"
+            ? "The auction has already started. Entry is closed."
+            : "This room has already started and is no longer accepting new entries."
+      };
     }
 
-    // Add participant
+    // Enter Lobby (user can then either claim an available team or click "Move to Spectator")
     db.prepare(`
       INSERT INTO room_participants (id, room_id, session_id, user_name, is_host, is_spectator, joined_at)
       VALUES (?, ?, ?, ?, 0, 0, ?)
     `).run(crypto.randomUUID(), room.id, sessionId, userName, Date.now());
 
     return { success: true, roomId: room.id, isSpectator: false, reconnected: false };
+  }
+
+  static setSpectatorMode(roomId, sessionId, isSpectator) {
+    let result = { success: false };
+    const tx = db.transaction(() => {
+      const room = db.prepare("SELECT * FROM rooms WHERE id = ?").get(roomId);
+      if (!room) {
+        result = { success: false, error: "Room not found." };
+        return;
+      }
+      if (room.phase !== "LOBBY") {
+        result = { success: false, error: "Switching between Player and Spectator is only allowed in the Lobby before the auction starts." };
+        return;
+      }
+
+      const existing = db.prepare(`
+        SELECT * FROM room_participants WHERE room_id = ? AND session_id = ?
+      `).get(roomId, sessionId);
+      if (!existing) {
+        result = { success: false, error: "Participant not found in this room." };
+        return;
+      }
+
+      if (isSpectator) {
+        // Release any claimed team back to the Lobby so others can claim it
+        db.prepare(`
+          UPDATE room_participants
+          SET is_spectator = 1, team_id = NULL, retention_confirmed = 0, vote_end_bidding = 0
+          WHERE room_id = ? AND session_id = ?
+        `).run(roomId, sessionId);
+      } else {
+        db.prepare(`
+          UPDATE room_participants
+          SET is_spectator = 0
+          WHERE room_id = ? AND session_id = ?
+        `).run(roomId, sessionId);
+      }
+
+      result = { success: true, isSpectator: Boolean(isSpectator) };
+    });
+
+    tx();
+    return result;
   }
 
   static claimTeam(roomId, sessionId, teamId) {

@@ -16,7 +16,7 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
   const isInvite = Boolean(defaultRoomCode);
   const activeError = errorMessage || localError;
 
-  const handleJoinParticipant = (e) => {
+  const handleJoinRoom = (e) => {
     e.preventDefault();
     const code = (roomCodeInput || defaultRoomCode || "").trim();
     if (!userName.trim()) {
@@ -29,21 +29,6 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
     }
     setLocalError("");
     onJoinRoom(code, userName.trim(), false);
-  };
-
-  const handleJoinSpectator = (e) => {
-    e.preventDefault();
-    const code = (roomCodeInput || defaultRoomCode || "").trim();
-    if (!userName.trim()) {
-      setLocalError("Please enter your display name.");
-      return;
-    }
-    if (!code) {
-      setLocalError("Please enter a room code.");
-      return;
-    }
-    setLocalError("");
-    onJoinRoom(code, userName.trim(), true);
   };
 
   const handleCreateRoom = (e) => {
@@ -89,7 +74,7 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
                 Room Code: <span className="text-amber-400">{defaultRoomCode}</span>
               </div>
               <div className="text-[11px] text-slate-400 mt-0.5">
-                Choose to join as a franchise participant or live spectator below.
+                Enter your name to join the room, then claim a franchise or move to spectator.
               </div>
             </div>
           ) : (
@@ -162,55 +147,21 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
                 )}
               </button>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Option A: Join as Participant */}
-                <button
-                  type="button"
-                  onClick={handleJoinParticipant}
-                  disabled={loading}
-                  className="p-4 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-left transition flex flex-col justify-between group"
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 bg-amber-500/20 px-2 py-0.5 rounded">
-                        OPTION A
-                      </span>
-                      <Users className="w-4 h-4 text-amber-400 group-hover:scale-110 transition" />
-                    </div>
-                    <div className="font-bold text-white text-sm">Join as Participant</div>
-                    <div className="text-[11px] text-slate-400 mt-1">
-                      Claim an IPL team, manage squad, purse, and place live bids.
-                    </div>
-                  </div>
-                  <div className="mt-3 text-xs font-semibold text-amber-400 flex items-center gap-1">
-                    Enter as Participant →
-                  </div>
-                </button>
-
-                {/* Option B: Join as Spectator */}
-                <button
-                  type="button"
-                  onClick={handleJoinSpectator}
-                  disabled={loading}
-                  className="p-4 rounded-xl border border-purple-500/40 bg-purple-500/10 hover:bg-purple-500/20 text-left transition flex flex-col justify-between group"
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-purple-400 bg-purple-500/20 px-2 py-0.5 rounded">
-                        OPTION B
-                      </span>
-                      <Eye className="w-4 h-4 text-purple-400 group-hover:scale-110 transition" />
-                    </div>
-                    <div className="font-bold text-white text-sm">Join as Spectator</div>
-                    <div className="text-[11px] text-slate-400 mt-1">
-                      Watch live auction, explore player sets, squads, and bidding feed without a team.
-                    </div>
-                  </div>
-                  <div className="mt-3 text-xs font-semibold text-purple-400 flex items-center gap-1">
-                    Enter as Spectator →
-                  </div>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleJoinRoom}
+                disabled={loading}
+                className="w-full py-3.5 px-4 rounded-xl font-bold text-sm bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 active:scale-[0.98] transition flex items-center justify-center gap-2"
+              >
+                {loading ? (
+                  <div className="w-5 h-5 border-2 border-slate-950 border-t-transparent rounded-full animate-spin"></div>
+                ) : (
+                  <>
+                    <LogIn className="w-4 h-4" />
+                    <span>Join Room</span>
+                  </>
+                )}
+              </button>
             )}
           </div>
 

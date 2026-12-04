@@ -2,26 +2,36 @@ import React, { useState, useEffect } from "react";
 import {
   Eye, Radio, Users, Shield, Clock, Layers,
   Activity, CheckCircle2, XCircle, ArrowUpRight, Award,
-  ChevronRight, Sparkles, ArrowLeftRight, Lock, ArrowRight
+  ChevronRight, Sparkles, ArrowLeftRight, Lock, ArrowRight,
+  Copy, Check, Play, ShieldCheck, AlertOctagon, ArrowLeft
 } from "lucide-react";
 import { PlayerSetsPanel } from "./PlayerSetsPanel";
 
 export function SpectatorDashboard({
   room,
+  hostUrls = null,
   teams = [],
   participants = [],
   trades = [],
   liveAuction = {},
   playerSets = [],
   activityLog = [],
-  bids = []
+  bids = [],
+  mySessionId = null,
+  onMoveToPlayer = null,
+  onStartTrading = null,
+  onAdvanceToRetention = null,
+  onStartAuction = null,
+  onAbandonRoom = null
 }) {
   // "live" automatically tracks current room phase (LOBBY -> TRADING -> RETENTION -> AUCTION)
   const [activeTab, setActiveTab] = useState("live");
   const [inspectTeam, setInspectTeam] = useState(null);
   const [tradeFilter, setTradeFilter] = useState("ALL"); // "ALL" | "PENDING" | "ACCEPTED" | "REJECTED"
+  const [copiedInvite, setCopiedInvite] = useState(false);
 
   const phase = room?.phase || "LOBBY";
+  const isHost = Boolean(mySessionId && participants.find(p => p.session_id === mySessionId)?.is_host === 1);
 
   // Auto-return to "live" stage view whenever the room transitions to a new phase
   useEffect(() => {
@@ -74,6 +84,19 @@ export function SpectatorDashboard({
   const spectatorCount = participants.filter(p => p.is_spectator === 1).length;
   const claimedTeams = teams.filter(t => t.claimed);
   const confirmedRetentionTeams = claimedTeams.filter(t => t.retentionConfirmed);
+  const allRetentionsConfirmed = claimedTeams.length > 0 && confirmedRetentionTeams.length === claimedTeams.length;
+
+  const isLocalOrigin = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+  const inviteBase = isLocalOrigin
+    ? (hostUrls?.publicUrl || hostUrls?.lanUrl || window.location.origin)
+    : window.location.origin;
+  const inviteUrl = `${inviteBase.replace(/\/+$/, "")}/?room=${room?.room_code || ""}`;
+
+  const handleCopyInvite = () => {
+    navigator.clipboard.writeText(inviteUrl);
+    setCopiedInvite(true);
+    setTimeout(() => setCopiedInvite(false), 2000);
+  };
 
   // Trade summary counts
   const pendingTradesCount = trades.filter(t => t.status === "PENDING").length;
@@ -937,11 +960,117 @@ export function SpectatorDashboard({
               Activity
             </button>
           </div>
+
+          {/* Role / Host Header Actions */}
+          {(phase === "LOBBY" && onMoveToPlayer) || (isHost && onAbandonRoom) ? (
+            <div className="flex items-center gap-2 shrink-0">
+              {phase === "LOBBY" && onMoveToPlayer && (
+                <button
+                  onClick={onMoveToPlayer}
+                  className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition"
+                  title="Return to team claiming screen to pick a franchise"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Switch to Player</span>
+                </button>
+              )}
+
+              {isHost && onAbandonRoom && (
+                <button
+                  onClick={() => {
+                    if (window.confirm("⚠️ Are you sure you want to ABANDON this room?\n\nThis will immediately end the auction for ALL participants and return everyone to the home screen.")) {
+                      onAbandonRoom();
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 hover:bg-rose-500/25 text-xs font-bold flex items-center gap-1.5 transition"
+                  title="End and abandon this room for everyone"
+                >
+                  <AlertOctagon className="w-3.5 h-3.5" />
+                  <span>Abandon</span>
+                </button>
+              )}
+            </div>
+          ) : null}
         </div>
       </header>
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-6">
+        {/* Admin / Host Control Bar (So Admin in Spectator Mode retains full event control) */}
+        {isHost && (
+          <div className="bg-gradient-to-r from-amber-500/10 via-slate-900 to-purple-500/10 border border-amber-400/40 rounded-2xl p-4 shadow-xl flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wider shrink-0">
+                Admin Host Controls
+              </span>
+              <div className="text-xs text-slate-300 truncate">
+                {phase === "LOBBY" && "Share the invite link and launch Trading or Retentions when teams are ready."}
+                {phase === "TRADING" && "Pre-Auction Trade Window is live. Advance to Retentions whenever ready."}
+                {phase === "RETENTION" && (allRetentionsConfirmed
+                  ? "All claimed franchises have locked retentions! Launch the live auction."
+                  : `Waiting for ${claimedTeams.length - confirmedRetentionTeams.length} franchise(s) to confirm retentions.`)}
+                {phase === "AUCTION" && "Automated Auctioneer is live. You are spectating & moderating."}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {phase === "LOBBY" && (
+                <>
+                  <button
+                    onClick={handleCopyInvite}
+                    className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-bold flex items-center gap-1.5 transition"
+                  >
+                    {copiedInvite ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-amber-400" />}
+                    <span>{copiedInvite ? "Copied Invite Link!" : "Copy Invite Link"}</span>
+                  </button>
+                  {onStartTrading && (
+                    <button
+                      onClick={onStartTrading}
+                      className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow transition"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Start Trading Window</span>
+                    </button>
+                  )}
+                  {onAdvanceToRetention && (
+                    <button
+                      onClick={onAdvanceToRetention}
+                      className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow transition"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Advance to Retentions</span>
+                    </button>
+                  )}
+                </>
+              )}
+
+              {phase === "TRADING" && onAdvanceToRetention && (
+                <button
+                  onClick={onAdvanceToRetention}
+                  className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow transition"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Advance to Retentions</span>
+                </button>
+              )}
+
+              {phase === "RETENTION" && onStartAuction && (
+                <button
+                  onClick={onStartAuction}
+                  disabled={!allRetentionsConfirmed}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+                    allRetentionsConfirmed
+                      ? "bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-lg shadow-amber-500/25 animate-pulse"
+                      : "bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed"
+                  }`}
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>{allRetentionsConfirmed ? "Launch Live Mega-Auction" : "Launch Auction (Locked Until All Confirm)"}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         {/* Phase Progression Stepper + Live Announcer */}
         <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 overflow-hidden">

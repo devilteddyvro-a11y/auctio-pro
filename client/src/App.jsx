@@ -226,7 +226,7 @@ export default function App() {
           return { ...prev, seq: patch.seq, participants: nextParticipants };
         }
 
-        if (patch.type === "TEAM_CLAIMED" && patch.participant) {
+        if ((patch.type === "TEAM_CLAIMED" || patch.type === "ROLE_UPDATED") && patch.participant) {
           const exists = prev.participants.some(p => p.session_id === patch.participant.session_id);
           const nextParticipants = exists
             ? prev.participants.map(p => (p.session_id === patch.participant.session_id ? patch.participant : p))
@@ -546,6 +546,11 @@ export default function App() {
     socket.emit("CLAIM_TEAM", { roomId: roomData.room.id, sessionId, teamId });
   };
 
+  const handleSetSpectatorMode = (spectator) => {
+    if (!roomData) return;
+    socket.emit("SET_SPECTATOR_MODE", { roomId: roomData.room.id, sessionId, isSpectator: spectator });
+  };
+
   const handleStartTrading = () => {
     if (!roomData) return;
     socket.emit("START_TRADING", { roomId: roomData.room.id, sessionId });
@@ -660,6 +665,7 @@ export default function App() {
     return (
       <SpectatorDashboard
         room={roomData.room}
+        hostUrls={roomData.hostUrls}
         teams={roomData.teams}
         participants={roomData.participants || []}
         trades={roomData.trades || []}
@@ -667,6 +673,12 @@ export default function App() {
         playerSets={roomData.playerSets || []}
         activityLog={roomData.activityLog || []}
         bids={(liveAuction || roomData.liveAuction)?.bids || []}
+        mySessionId={sessionId}
+        onMoveToPlayer={() => handleSetSpectatorMode(false)}
+        onStartTrading={handleStartTrading}
+        onAdvanceToRetention={handleEndTrading}
+        onStartAuction={handleStartAuction}
+        onAbandonRoom={handleAbandonRoom}
       />
     );
   }
@@ -692,6 +704,7 @@ export default function App() {
             participants={roomData.participants}
             mySessionId={sessionId}
             onClaimTeam={handleClaimTeam}
+            onMoveToSpectator={() => handleSetSpectatorMode(true)}
             onStartTrading={handleStartTrading}
             onAdvanceToRetention={handleEndTrading}
           />

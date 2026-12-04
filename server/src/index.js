@@ -295,6 +295,28 @@ io.on("connection", (socket) => {
     }
   });
 
+  socket.on("SET_SPECTATOR_MODE", ({ roomId, sessionId, isSpectator } = {}) => {
+    const participant = getAuthorizedParticipant(roomId, sessionId);
+    if (!participant) {
+      socket.emit("ACTION_ERROR", "Unauthorized room access.");
+      return;
+    }
+    const sId = sessionId || currentSessionId;
+    const result = RoomManager.setSpectatorMode(roomId, sId, !!isSpectator);
+    if (result.success) {
+      const updatedParticipant = RoomManager.getParticipantRow(roomId, sId);
+      const { prevSeq, seq } = RoomManager.bumpSeq(roomId);
+      io.to(roomId).emit("ROOM_PATCH", {
+        prevSeq,
+        seq,
+        type: "ROLE_UPDATED",
+        participant: updatedParticipant
+      });
+    } else {
+      socket.emit("ACTION_ERROR", result.error);
+    }
+  });
+
   socket.on("START_TRADING", ({ roomId, sessionId } = {}) => {
     const participant = getAuthorizedParticipant(roomId, sessionId);
     if (!participant || participant.is_host !== 1) {

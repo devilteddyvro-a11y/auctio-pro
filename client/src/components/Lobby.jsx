@@ -1,7 +1,7 @@
 import React, { useState } from "react";
-import { Users, Copy, Check, ArrowRight, ShieldCheck, Play, Globe, Wifi } from "lucide-react";
+import { Users, Copy, Check, ArrowRight, ShieldCheck, Play, Globe, Wifi, Eye } from "lucide-react";
 
-export function Lobby({ room, hostUrls, teams, participants, mySessionId, onClaimTeam, onStartTrading, onAdvanceToRetention }) {
+export function Lobby({ room, hostUrls, teams, participants, mySessionId, onClaimTeam, onMoveToSpectator, onStartTrading, onAdvanceToRetention }) {
   const [copiedType, setCopiedType] = useState(null);
   const isHost = participants.find(p => p.session_id === mySessionId)?.is_host === 1;
   const myParticipant = participants.find(p => p.session_id === mySessionId);
@@ -49,14 +49,26 @@ export function Lobby({ room, hostUrls, teams, participants, mySessionId, onClai
 
           {/* Status Indicator & Host Trigger */}
           <div className="flex flex-col items-end gap-3">
-            <div className="flex items-center gap-2 px-4 py-2 bg-slate-900 border border-slate-700/80 rounded-xl">
-              <Users className="w-5 h-5 text-amber-400" />
-              <div className="text-left">
-                <div className="text-[10px] text-slate-400 uppercase font-bold">Franchises Claimed</div>
-                <div className="text-lg font-bold text-white font-teko">
-                  <span className="text-amber-400">{claimedCount}</span> / 10
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
+              <div className="flex items-center gap-2 px-4 py-2 bg-slate-900 border border-slate-700/80 rounded-xl">
+                <Users className="w-5 h-5 text-amber-400" />
+                <div className="text-left">
+                  <div className="text-[10px] text-slate-400 uppercase font-bold">Franchises Claimed</div>
+                  <div className="text-lg font-bold text-white font-teko">
+                    <span className="text-amber-400">{claimedCount}</span> / 10
+                  </div>
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={onMoveToSpectator}
+                className="px-4 py-2.5 rounded-xl font-bold text-xs bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 border border-purple-500/40 shadow-lg shadow-purple-500/10 active:scale-95 transition flex items-center gap-2"
+                title={myTeamId ? "Release your team and watch as a spectator" : "Enter Spectator Mode without claiming a team"}
+              >
+                <Eye className="w-4 h-4 text-purple-400" />
+                <span>Move to Spectator</span>
+              </button>
             </div>
 
             {isHost && (
