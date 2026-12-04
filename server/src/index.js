@@ -528,6 +528,12 @@ io.on("connection", (socket) => {
     }
 
     const allSelected = [...playing11Ids, ...impactPlayerIds, ...substituteIds];
+    const totalOverseas = squad.filter(p => allSelected.includes(p.player_id) && p.is_overseas === 1).length;
+    if (totalOverseas > 4) {
+      socket.emit("ACTION_ERROR", `Entire lineup (11 + 4 + 2) cannot have more than 4 overseas players (Selected: ${totalOverseas}).`);
+      return;
+    }
+
     const uniqueSelected = new Set(allSelected);
     if (uniqueSelected.size !== 17) {
       socket.emit("ACTION_ERROR", "Duplicate players detected across Playing XI, Impact Players, and Substitutes.");

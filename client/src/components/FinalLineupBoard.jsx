@@ -58,24 +58,26 @@ export function FinalLineupBoard({
       setSelectedImpact(myLineup.impact_player_ids || []);
       setSelectedSubs(myLineup.substitute_ids || []);
     } else {
-      // Auto-populate initial 11 (max 4 OS), 4 impact (max 1 OS), 2 subs as valid defaults
+      // Auto-populate initial 11, 4 impact (max 1 OS), 2 subs with max 4 OS TOTAL across all 17 players
       const autoXI = [];
-      let xiOs = 0;
+      let totalOs = 0;
       for (const p of mySquad) {
         if (autoXI.length >= 11) break;
         if (p.is_overseas === 1) {
-          if (xiOs < 4) {
+          if (totalOs < 4) {
             autoXI.push(p.player_id);
-            xiOs++;
+            totalOs++;
           }
         } else {
           autoXI.push(p.player_id);
         }
       }
-      // Fill if squad had fewer than 7 domestic players
       for (const p of mySquad) {
         if (autoXI.length >= 11) break;
-        if (!autoXI.includes(p.player_id)) autoXI.push(p.player_id);
+        if (!autoXI.includes(p.player_id)) {
+          autoXI.push(p.player_id);
+          if (p.is_overseas === 1) totalOs++;
+        }
       }
 
       const remainingAfterXI = mySquad.filter(p => !autoXI.includes(p.player_id));
@@ -84,9 +86,10 @@ export function FinalLineupBoard({
       for (const p of remainingAfterXI) {
         if (autoImpact.length >= 4) break;
         if (p.is_overseas === 1) {
-          if (impactOs < 1) {
+          if (impactOs < 1 && totalOs < 4) {
             autoImpact.push(p.player_id);
             impactOs++;
+            totalOs++;
           }
         } else {
           autoImpact.push(p.player_id);
@@ -94,13 +97,29 @@ export function FinalLineupBoard({
       }
       for (const p of remainingAfterXI) {
         if (autoImpact.length >= 4) break;
-        if (!autoImpact.includes(p.player_id)) autoImpact.push(p.player_id);
+        if (!autoImpact.includes(p.player_id)) {
+          autoImpact.push(p.player_id);
+          if (p.is_overseas === 1) totalOs++;
+        }
       }
 
-      const autoSubs = remainingAfterXI
-        .filter(p => !autoImpact.includes(p.player_id))
-        .slice(0, 2)
-        .map(p => p.player_id);
+      const remainingAfterImpact = remainingAfterXI.filter(p => !autoImpact.includes(p.player_id));
+      const autoSubs = [];
+      for (const p of remainingAfterImpact) {
+        if (autoSubs.length >= 2) break;
+        if (p.is_overseas === 1) {
+          if (totalOs < 4) {
+            autoSubs.push(p.player_id);
+            totalOs++;
+          }
+        } else {
+          autoSubs.push(p.player_id);
+        }
+      }
+      for (const p of remainingAfterImpact) {
+        if (autoSubs.length >= 2) break;
+        if (!autoSubs.includes(p.player_id)) autoSubs.push(p.player_id);
+      }
 
       const defaultWK = mySquad.find(p => autoXI.includes(p.player_id) && p.role === "Wicketkeeper")?.player_id || autoXI[0];
       const defaultC = autoXI.find(id => id !== defaultWK) || autoXI[0];
@@ -195,6 +214,11 @@ export function FinalLineupBoard({
   };
 
   // Toggle selection helpers
+  const getTotalSelectedOS = () => {
+    const allIds = [...selectedXI, ...selectedImpact, ...selectedSubs];
+    return mySquad.filter(p => allIds.includes(p.player_id) && p.is_overseas === 1).length;
+  };
+
   const toggleXI = (playerId) => {
     setValidationError("");
     if (selectedXI.includes(playerId)) {
@@ -208,6 +232,11 @@ export function FinalLineupBoard({
       }
       if (selectedImpact.includes(playerId) || selectedSubs.includes(playerId)) {
         setValidationError("Player is already selected as an Impact or Substitute player.");
+        return;
+      }
+      const candidate = mySquadMap[playerId];
+      if (candidate?.is_overseas === 1 && getTotalSelectedOS() >= 4) {
+        setValidationError("Maximum 4 overseas players allowed across the entire 17-player lineup (11 + 4 + 2).");
         return;
       }
       setSelectedXI(prev => [...prev, playerId]);
@@ -233,6 +262,10 @@ export function FinalLineupBoard({
         setValidationError("Impact Players can contain only 1 overseas player (1/1 already selected).");
         return;
       }
+      if (candidate?.is_overseas === 1 && getTotalSelectedOS() >= 4) {
+        setValidationError("Maximum 4 overseas players allowed across the entire 17-player lineup (11 + 4 + 2).");
+        return;
+      }
       setSelectedImpact(prev => [...prev, playerId]);
     }
   };
@@ -248,6 +281,11 @@ export function FinalLineupBoard({
       }
       if (selectedXI.includes(playerId) || selectedImpact.includes(playerId)) {
         setValidationError("Player is already selected in Playing XI or Impact list.");
+        return;
+      }
+      const candidate = mySquadMap[playerId];
+      if (candidate?.is_overseas === 1 && getTotalSelectedOS() >= 4) {
+        setValidationError("Maximum 4 overseas players allowed across the entire 17-player lineup (11 + 4 + 2).");
         return;
       }
       setSelectedSubs(prev => [...prev, playerId]);
@@ -290,6 +328,12 @@ export function FinalLineupBoard({
 
     if (selectedSubs.length !== 2) {
       setValidationError("You must select exactly 2 Substitutes.");
+      return;
+    }
+
+    const totalOverseas = getTotalSelectedOS();
+    if (totalOverseas > 4) {
+      setValidationError(`Maximum 4 overseas players allowed across the entire 17-player lineup (11 + 4 + 2). Currently selected: ${totalOverseas}`);
       return;
     }
 
@@ -463,11 +507,11 @@ export function FinalLineupBoard({
                 </span>
                 <span className="text-slate-400">•</span>
                 <span className={`font-bold ${
-                  mySquad.filter(p => selectedXI.includes(p.player_id) && p.is_overseas === 1).length <= 4
+                  getTotalSelectedOS() <= 4
                     ? "text-sky-400"
                     : "text-rose-400"
                 }`}>
-                  Overseas in XI: {mySquad.filter(p => selectedXI.includes(p.player_id) && p.is_overseas === 1).length} / 4 Max
+                  Total OS (11+4+2): {getTotalSelectedOS()} / 4 Max
                 </span>
                 <span className="text-slate-400">•</span>
                 <span className={`font-bold ${selectedImpact.length === 4 ? "text-emerald-400" : "text-purple-400"}`}>
