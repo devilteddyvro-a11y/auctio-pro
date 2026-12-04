@@ -4,6 +4,7 @@ server/node_modules/
 *.exe
 auction.db*
 server/auction.db*
+public_url.txt
 .env
 .DS_Store
 

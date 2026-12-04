@@ -1,5 +1,7 @@
 import express from "express";
 import http from "http";
+import zlib from "zlib";
+import crypto from "crypto";
 import { Server } from "socket.io";
 import cors from "cors";
 import path from "path";
@@ -17,16 +19,152 @@ const app = express();
 const server = http.createServer(app);
 
 app.use(cors({ origin: "*" }));
+
+// Zero-dependency HTTP gzip compression for text/JSON/JS/CSS/SVG responses (>= 1 KB).
+// Explicitly skips pre-compressed media (JPEG, PNG, WebP, AVIF, ZIP, etc.), HEAD, and 204/304.
+const COMPRESSIBLE_TYPE_RE = /^(text\/|application\/(json|javascript|x-javascript|manifest\+json|xml|xhtml\+xml)|image\/svg\+xml)/i;
+
+app.use((req, res, next) => {
+  res.vary("Accept-Encoding");
+  const acceptEncoding = req.headers["accept-encoding"] || "";
+  if (req.method === "HEAD" || !/\bgzip\b/i.test(acceptEncoding)) {
+    return next();
+  }
+
+  const origWrite = res.write;
+  const origEnd = res.end;
+  const origWriteHead = res.writeHead;
+  let decided = false;
+  let gzipStream = null;
+
+  const shouldCompress = () => {
+    if (res.statusCode < 200 || res.statusCode === 204 || res.statusCode === 304) return false;
+    if (res.getHeader("Content-Encoding")) return false;
+    const cacheControl = String(res.getHeader("Cache-Control") || "");
+    if (/no-transform/i.test(cacheControl)) return false;
+    const contentType = String(res.getHeader("Content-Type") || "");
+    if (!COMPRESSIBLE_TYPE_RE.test(contentType)) return false;
+    const contentLength = res.getHeader("Content-Length");
+    if (contentLength !== undefined && Number(contentLength) < 1024) return false;
+    return true;
+  };
+
+  const initDecision = (firstChunkLength = null) => {
+    if (decided) return;
+    decided = true;
+
+    // If single end(chunk) call with small payload < 1024B, skip compression overhead
+    if (firstChunkLength !== null && firstChunkLength < 1024 && res.getHeader("Content-Length") === undefined) {
+      return;
+    }
+
+    if (!shouldCompress()) return;
+
+    res.setHeader("Content-Encoding", "gzip");
+    res.removeHeader("Content-Length");
+
+    gzipStream = zlib.createGzip({ level: zlib.constants.Z_DEFAULT_COMPRESSION });
+    gzipStream.on("data", (chunk) => {
+      if (!origWrite.call(res, chunk)) {
+        gzipStream.pause();
+      }
+    });
+    gzipStream.on("drain", () => {
+      res.emit("drain");
+    });
+    res.on("drain", () => {
+      if (gzipStream) gzipStream.resume();
+    });
+    gzipStream.on("end", () => {
+      origEnd.call(res);
+    });
+    res.on("close", () => {
+      if (gzipStream) {
+        gzipStream.destroy();
+        gzipStream = null;
+      }
+    });
+  };
+
+  res.writeHead = function (statusCode, statusMessage, headers) {
+    if (typeof statusMessage === "object" && statusMessage !== null) {
+      headers = statusMessage;
+      statusMessage = undefined;
+    }
+    res.statusCode = statusCode;
+    if (headers) {
+      for (const [k, v] of Object.entries(headers)) {
+        res.setHeader(k, v);
+      }
+    }
+    initDecision();
+    return statusMessage !== undefined
+      ? origWriteHead.call(res, statusCode, statusMessage)
+      : origWriteHead.call(res, statusCode);
+  };
+
+  res.write = function (chunk, encoding, cb) {
+    initDecision();
+    if (gzipStream) {
+      return gzipStream.write(chunk, encoding, cb);
+    }
+    return origWrite.call(res, chunk, encoding, cb);
+  };
+
+  res.end = function (chunk, encoding, cb) {
+    const byteLen = chunk
+      ? Buffer.isBuffer(chunk)
+        ? chunk.length
+        : Buffer.byteLength(String(chunk), typeof encoding === "string" ? encoding : "utf8")
+      : 0;
+    initDecision(decided ? null : byteLen);
+    if (gzipStream) {
+      if (chunk) {
+        return gzipStream.end(chunk, encoding, cb);
+      }
+      return gzipStream.end(cb);
+    }
+    return origEnd.call(res, chunk, encoding, cb);
+  };
+
+  next();
+});
+
 app.use(express.json());
 
-// Serve static frontend assets if built
+// Serve static frontend assets if built with optimal cache headers
 const clientDistPath = path.join(__dirname, "../../client/dist");
 if (fs.existsSync(clientDistPath)) {
-  app.use(express.static(clientDistPath));
+  // Content-hashed Vite bundles in /assets can be cached immutably for 1 year
+  const assetsPath = path.join(clientDistPath, "assets");
+  if (fs.existsSync(assetsPath)) {
+    app.use(
+      "/assets",
+      express.static(assetsPath, {
+        immutable: true,
+        maxAge: "1y"
+      })
+    );
+  }
+
+  // Root static files: ensure index.html is always revalidated so new deployments appear immediately
+  app.use(
+    express.static(clientDistPath, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith(".html")) {
+          res.setHeader("Cache-Control", "no-cache");
+        }
+      }
+    })
+  );
 }
 
+// Enable perMessageDeflate only for larger Socket.io payloads (>= 2 KB) such as initial full room state
 const io = new Server(server, {
-  cors: { origin: "*", methods: ["GET", "POST"] }
+  cors: { origin: "*", methods: ["GET", "POST"] },
+  perMessageDeflate: {
+    threshold: 2048
+  }
 });
 
 // Ensure DB is initialized and seeded on start
@@ -39,7 +177,8 @@ app.post("/api/rooms", (req, res) => {
     return res.status(400).json({ error: "hostName and sessionId are required." });
   }
   const result = RoomManager.createRoom(hostName, sessionId);
-  res.json(result);
+  const state = RoomManager.getFullRoomState(result.roomId);
+  res.json({ ...result, state });
 });
 
 app.post("/api/rooms/join", (req, res) => {
@@ -51,12 +190,23 @@ app.post("/api/rooms/join", (req, res) => {
   if (!result.success) {
     return res.status(400).json(result);
   }
-  // Immediately notify all connected players in the room that someone joined
-  const state = RoomManager.getFullRoomState(result.roomId);
-  if (state) {
-    io.to(result.roomId).emit("ROOM_STATE_UPDATED", state);
+
+  // Notify already-connected room peers with a lightweight differential patch when a new member joins
+  if (!result.reconnected) {
+    const participant = RoomManager.getParticipantRow(result.roomId, sessionId);
+    if (participant) {
+      const { prevSeq, seq } = RoomManager.bumpSeq(result.roomId);
+      io.to(result.roomId).emit("ROOM_PATCH", {
+        prevSeq,
+        seq,
+        type: "PARTICIPANT_JOINED",
+        participant
+      });
+    }
   }
-  res.json(result);
+
+  const state = RoomManager.getFullRoomState(result.roomId);
+  res.json({ ...result, state });
 });
 
 app.get("/api/rooms/:roomId", (req, res) => {
@@ -72,19 +222,33 @@ io.on("connection", (socket) => {
   let currentRoomId = null;
   let currentSessionId = null;
 
-  const verifyNonSpectator = (roomId, sessionId) => {
+  const getAuthorizedParticipant = (roomId, sessionId) => {
+    const rId = roomId || currentRoomId;
     const sId = sessionId || currentSessionId;
-    if (!roomId || !sId) return true;
-    const p = db.prepare("SELECT is_spectator FROM room_participants WHERE room_id = ? AND session_id = ?").get(roomId, sId);
-    return !p || p.is_spectator !== 1;
+    if (!rId || !sId) return null;
+    return db.prepare("SELECT * FROM room_participants WHERE room_id = ? AND session_id = ?").get(rId, sId) || null;
   };
 
-  socket.on("JOIN_ROOM", ({ roomId, sessionId }) => {
+  socket.on("JOIN_ROOM", ({ roomId, sessionId, knownSeq } = {}) => {
+    if (!roomId || !sessionId) return;
+
+    // Server-side room authorization: never trust a client-supplied roomId unless registered in room_participants
+    const participant = db.prepare("SELECT * FROM room_participants WHERE room_id = ? AND session_id = ?").get(roomId, sessionId);
+    if (!participant) {
+      socket.emit("ACTION_ERROR", "Unauthorized room access. Please join the room first.");
+      return;
+    }
+
+    // Leave any previously joined room so this socket never receives events from another auction
+    if (currentRoomId && currentRoomId !== roomId) {
+      socket.leave(currentRoomId);
+    }
+
     currentRoomId = roomId;
     currentSessionId = sessionId;
     socket.join(roomId);
 
-    // Auto-revive auctioneer if room is in AUCTION phase but not active in memory
+    // Auto-revive auctioneer if room is in AUCTION phase but not active in memory (e.g. after server restart)
     const room = db.prepare("SELECT phase FROM rooms WHERE id = ?").get(roomId);
     if (room && room.phase === "AUCTION" && !liveAuctionRooms.has(roomId)) {
       const auctioneer = new AutomatedAuctioneer(roomId, io);
@@ -92,32 +256,56 @@ io.on("connection", (socket) => {
       auctioneer.start();
     }
 
-    // Send latest full room state to everyone in the room
+    // If client already holds the exact current state seq (e.g. from POST /api/rooms/join), avoid resending 190 KB
+    const currentSeq = RoomManager.getSeq(roomId);
+    if (knownSeq !== undefined && knownSeq === currentSeq) {
+      const liveAuction = liveAuctionRooms.get(roomId);
+      if (liveAuction) {
+        socket.emit("AUCTION_TICK", liveAuction.getState());
+      }
+      return;
+    }
+
+    // Send full room state ONLY to the joining/reconnecting socket (unicast, not room-wide broadcast)
     const state = RoomManager.getFullRoomState(roomId);
     if (state) {
-      io.to(roomId).emit("ROOM_STATE_UPDATED", state);
+      socket.emit("ROOM_STATE_UPDATED", state);
     }
   });
 
-  socket.on("CLAIM_TEAM", ({ roomId, sessionId, teamId }) => {
-    if (!verifyNonSpectator(roomId, sessionId)) {
+  socket.on("CLAIM_TEAM", ({ roomId, sessionId, teamId } = {}) => {
+    const participant = getAuthorizedParticipant(roomId, sessionId);
+    if (!participant || participant.is_spectator === 1) {
       socket.emit("ACTION_ERROR", "Spectators are not permitted to claim teams.");
       return;
     }
-    const result = RoomManager.claimTeam(roomId, sessionId, teamId);
+    const sId = sessionId || currentSessionId;
+    const result = RoomManager.claimTeam(roomId, sId, teamId);
     if (result.success) {
-      io.to(roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(roomId));
+      const updatedParticipant = RoomManager.getParticipantRow(roomId, sId);
+      const { prevSeq, seq } = RoomManager.bumpSeq(roomId);
+      io.to(roomId).emit("ROOM_PATCH", {
+        prevSeq,
+        seq,
+        type: "TEAM_CLAIMED",
+        participant: updatedParticipant
+      });
     } else {
       socket.emit("ACTION_ERROR", result.error);
     }
   });
 
-  socket.on("START_TRADING", ({ roomId }) => {
+  socket.on("START_TRADING", ({ roomId, sessionId } = {}) => {
+    const participant = getAuthorizedParticipant(roomId, sessionId);
+    if (!participant || participant.is_host !== 1) {
+      socket.emit("ACTION_ERROR", "Only the room owner can start the trading window.");
+      return;
+    }
     GameEngine.startTrading(roomId, io);
   });
 
-  socket.on("ADVANCE_TO_RETENTION", ({ roomId, sessionId }) => {
-    const participant = db.prepare("SELECT is_host FROM room_participants WHERE room_id = ? AND session_id = ?").get(roomId, sessionId);
+  socket.on("ADVANCE_TO_RETENTION", ({ roomId, sessionId } = {}) => {
+    const participant = getAuthorizedParticipant(roomId, sessionId);
     if (!participant || participant.is_host !== 1) {
       socket.emit("ACTION_ERROR", "Only the room owner can advance to the retention phase.");
       return;
@@ -125,35 +313,41 @@ io.on("connection", (socket) => {
     GameEngine.closeTrading(roomId, io);
   });
 
-  socket.on("PROPOSE_TRADE", ({ roomId, sessionId, tradeData }) => {
-    const result = GameEngine.proposeTrade(roomId, sessionId, tradeData);
+  socket.on("PROPOSE_TRADE", ({ roomId, sessionId, tradeData } = {}) => {
+    const sId = sessionId || currentSessionId;
+    const result = GameEngine.proposeTrade(roomId, sId, tradeData || {});
     if (result.success) {
+      RoomManager.bumpSeq(roomId);
       io.to(roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(roomId));
     } else {
       socket.emit("ACTION_ERROR", result.error);
     }
   });
 
-  socket.on("RESPOND_TRADE", ({ roomId, sessionId, tradeId, accept }) => {
-    const result = GameEngine.respondTrade(roomId, sessionId, tradeId, accept);
+  socket.on("RESPOND_TRADE", ({ roomId, sessionId, tradeId, accept } = {}) => {
+    const sId = sessionId || currentSessionId;
+    const result = GameEngine.respondTrade(roomId, sId, tradeId, accept);
     if (result.success) {
+      RoomManager.bumpSeq(roomId);
       io.to(roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(roomId));
     } else {
       socket.emit("ACTION_ERROR", result.error);
     }
   });
 
-  socket.on("SUBMIT_RETENTION", ({ roomId, sessionId, data }) => {
-    const result = GameEngine.submitRetention(roomId, sessionId, data);
+  socket.on("SUBMIT_RETENTION", ({ roomId, sessionId, data } = {}) => {
+    const sId = sessionId || currentSessionId;
+    const result = GameEngine.submitRetention(roomId, sId, data || {});
     if (result.success) {
+      RoomManager.bumpSeq(roomId);
       io.to(roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(roomId));
     } else {
       socket.emit("ACTION_ERROR", result.error);
     }
   });
 
-  socket.on("FINALIZE_RETENTION_START_AUCTION", ({ roomId, sessionId }) => {
-    const participant = db.prepare("SELECT is_host FROM room_participants WHERE room_id = ? AND session_id = ?").get(roomId, sessionId);
+  socket.on("FINALIZE_RETENTION_START_AUCTION", ({ roomId, sessionId } = {}) => {
+    const participant = getAuthorizedParticipant(roomId, sessionId);
     if (!participant || participant.is_host !== 1) {
       socket.emit("ACTION_ERROR", "Only the room owner can launch the live auction.");
       return;
@@ -164,7 +358,12 @@ io.on("connection", (socket) => {
     }
   });
 
-  socket.on("RESUME_AUCTION", ({ roomId }) => {
+  socket.on("RESUME_AUCTION", ({ roomId, sessionId } = {}) => {
+    const participant = getAuthorizedParticipant(roomId, sessionId);
+    if (!participant || participant.is_spectator === 1) {
+      socket.emit("ACTION_ERROR", "Unauthorized action.");
+      return;
+    }
     let auctioneer = liveAuctionRooms.get(roomId);
     if (!auctioneer) {
       auctioneer = new AutomatedAuctioneer(roomId, io);
@@ -173,9 +372,14 @@ io.on("connection", (socket) => {
     auctioneer.nextPlayer();
   });
 
-  socket.on("PLACE_BID", ({ roomId, teamId, teamName, sessionId }) => {
-    if (!verifyNonSpectator(roomId, sessionId)) {
+  socket.on("PLACE_BID", ({ roomId, teamId, teamName, sessionId } = {}) => {
+    const participant = getAuthorizedParticipant(roomId, sessionId);
+    if (!participant || participant.is_spectator === 1) {
       socket.emit("ACTION_ERROR", "Spectators are not permitted to place bids.");
+      return;
+    }
+    if (participant.team_id !== teamId) {
+      socket.emit("ACTION_ERROR", "You can only place bids for your claimed franchise.");
       return;
     }
     const auctioneer = liveAuctionRooms.get(roomId);
@@ -187,9 +391,10 @@ io.on("connection", (socket) => {
     }
   });
 
-  socket.on("EXERCISE_RTM", ({ roomId, teamId, teamName, sessionId }) => {
-    if (!verifyNonSpectator(roomId, sessionId)) {
-      socket.emit("ACTION_ERROR", "Spectators are not permitted to exercise RTM.");
+  socket.on("EXERCISE_RTM", ({ roomId, teamId, teamName, sessionId } = {}) => {
+    const participant = getAuthorizedParticipant(roomId, sessionId);
+    if (!participant || participant.is_spectator === 1 || participant.team_id !== teamId) {
+      socket.emit("ACTION_ERROR", "Spectators or unauthorized teams cannot exercise RTM.");
       return;
     }
     const auctioneer = liveAuctionRooms.get(roomId);
@@ -198,8 +403,9 @@ io.on("connection", (socket) => {
     }
   });
 
-  socket.on("DECLINE_RTM", ({ roomId, teamId, sessionId }) => {
-    if (!verifyNonSpectator(roomId, sessionId)) {
+  socket.on("DECLINE_RTM", ({ roomId, teamId, sessionId } = {}) => {
+    const participant = getAuthorizedParticipant(roomId, sessionId);
+    if (!participant || participant.is_spectator === 1 || participant.team_id !== teamId) {
       return;
     }
     const auctioneer = liveAuctionRooms.get(roomId);
@@ -208,43 +414,52 @@ io.on("connection", (socket) => {
     }
   });
 
-  socket.on("VOTE_END_BIDDING", ({ roomId, sessionId, vote }) => {
-    if (!roomId || !sessionId) return;
-    const participant = db.prepare("SELECT * FROM room_participants WHERE room_id = ? AND session_id = ?").get(roomId, sessionId);
+  socket.on("VOTE_END_BIDDING", ({ roomId, sessionId, vote } = {}) => {
+    const sId = sessionId || currentSessionId;
+    if (!roomId || !sId) return;
+    const participant = getAuthorizedParticipant(roomId, sId);
     if (!participant || !participant.team_id) {
       socket.emit("ACTION_ERROR", "Only claimed franchise owners can vote to end bidding.");
       return;
     }
 
     db.prepare("UPDATE room_participants SET vote_end_bidding = ? WHERE room_id = ? AND session_id = ?")
-      .run(vote ? 1 : 0, roomId, sessionId);
+      .run(vote ? 1 : 0, roomId, sId);
 
-    // Check if majority is reached
-    const state = RoomManager.getFullRoomState(roomId);
-    if (state && state.endBiddingVotes && state.endBiddingVotes.isMajority) {
-      // Majority voted to end bidding! Transition room to COMPLETED phase
+    const endBiddingVotes = RoomManager.getEndBiddingVotes(roomId);
+    if (endBiddingVotes.isMajority) {
+      // Majority voted to end bidding -> transition room to COMPLETED phase
       db.prepare("UPDATE rooms SET phase = 'COMPLETED', phase_ends_at = NULL WHERE id = ?").run(roomId);
       const auctioneer = liveAuctionRooms.get(roomId);
       if (auctioneer) {
         auctioneer.stop();
         liveAuctionRooms.delete(roomId);
       }
+      RoomManager.bumpSeq(roomId);
       const finalState = RoomManager.getFullRoomState(roomId);
       io.to(roomId).emit("ROOM_STATE_UPDATED", finalState);
-    } else if (state) {
-      io.to(roomId).emit("ROOM_STATE_UPDATED", state);
+    } else {
+      const { prevSeq, seq } = RoomManager.bumpSeq(roomId);
+      io.to(roomId).emit("ROOM_PATCH", {
+        prevSeq,
+        seq,
+        type: "VOTE_UPDATED",
+        teamId: participant.team_id,
+        vote: Boolean(vote),
+        endBiddingVotes
+      });
     }
   });
 
-  socket.on("SUBMIT_LINEUP", ({ roomId, sessionId, teamId, playing11Ids, captainId, wicketkeeperId, impactPlayerIds, substituteIds }) => {
-    if (!roomId || !sessionId || !teamId) return;
-    const participant = db.prepare("SELECT * FROM room_participants WHERE room_id = ? AND session_id = ?").get(roomId, sessionId);
+  socket.on("SUBMIT_LINEUP", ({ roomId, sessionId, teamId, playing11Ids, captainId, wicketkeeperId, impactPlayerIds, substituteIds } = {}) => {
+    const sId = sessionId || currentSessionId;
+    if (!roomId || !sId || !teamId) return;
+    const participant = getAuthorizedParticipant(roomId, sId);
     if (!participant || participant.team_id !== teamId) {
       socket.emit("ACTION_ERROR", "You can only submit a lineup for your own franchise.");
       return;
     }
 
-    // Check squad size >= 18
     const squad = db.prepare(`
       SELECT rp.player_id, pl.is_overseas, pl.role
       FROM room_players rp
@@ -278,14 +493,12 @@ io.on("connection", (socket) => {
       return;
     }
 
-    // Check overseas in Playing XI <= 4
     const overseasInXI = squad.filter(p => playing11Ids.includes(p.player_id) && p.is_overseas === 1).length;
     if (overseasInXI > 4) {
       socket.emit("ACTION_ERROR", `Playing XI cannot have more than 4 overseas players (Selected: ${overseasInXI}).`);
       return;
     }
 
-    // Check duplicates among selected 17
     const allSelected = [...playing11Ids, ...impactPlayerIds, ...substituteIds];
     const uniqueSelected = new Set(allSelected);
     if (uniqueSelected.size !== 17) {
@@ -316,15 +529,18 @@ io.on("connection", (socket) => {
       Date.now()
     );
 
+    RoomManager.bumpSeq(roomId);
     const updatedState = RoomManager.getFullRoomState(roomId);
     io.to(roomId).emit("ROOM_STATE_UPDATED", updatedState);
   });
 
-  socket.on("SEND_CHAT", ({ roomId, senderName, teamName, text }) => {
+  socket.on("SEND_CHAT", ({ roomId, senderName, teamName, text, sessionId } = {}) => {
     if (!roomId || !text || !text.trim()) return;
+    const participant = getAuthorizedParticipant(roomId, sessionId);
+    if (!participant) return;
     const chatMsg = {
       id: crypto.randomUUID(),
-      senderName: senderName || "Player",
+      senderName: senderName || participant.user_name || "Player",
       teamName: teamName || null,
       text: text.trim().substring(0, 250),
       time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -332,9 +548,9 @@ io.on("connection", (socket) => {
     io.to(roomId).emit("CHAT_MESSAGE", chatMsg);
   });
 
-  socket.on("ABANDON_ROOM", ({ roomId, sessionId }) => {
+  socket.on("ABANDON_ROOM", ({ roomId, sessionId } = {}) => {
     if (!roomId) return;
-    const participant = db.prepare("SELECT is_host FROM room_participants WHERE room_id = ? AND session_id = ?").get(roomId, sessionId);
+    const participant = getAuthorizedParticipant(roomId, sessionId);
     if (!participant || participant.is_host !== 1) {
       socket.emit("ACTION_ERROR", "Only the room admin/host can abandon the room.");
       return;
@@ -351,14 +567,19 @@ io.on("connection", (socket) => {
   });
 });
 
-// Fallback to client SPA index.html
+// Fallback to client SPA index.html with no-cache so deployments take effect immediately
 if (fs.existsSync(clientDistPath)) {
   app.get("*", (req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(clientDistPath, "index.html"));
   });
 }
 
 const PORT = process.env.PORT || 4000;
-server.listen(PORT, () => {
-  console.log(`IPL 2027 Auction Engine listening on http://localhost:${PORT}`);
-});
+if (process.env.NO_AUTO_LISTEN !== "1") {
+  server.listen(PORT, () => {
+    console.log(`IPL 2027 Auction Engine listening on http://localhost:${PORT}`);
+  });
+}
+
+export { app, server, io };

@@ -1,12 +1,16 @@
 import React, { useState } from "react";
 import { Copy, Check, Users, Shield, AlertOctagon } from "lucide-react";
 
-export function Header({ room, participants, mySessionId, onOpenSquadModal, myTeam, onAbandonRoom }) {
+export function Header({ room, hostUrls, participants, mySessionId, onOpenSquadModal, myTeam, onAbandonRoom }) {
   const [copied, setCopied] = useState(false);
   const isHost = participants.find(p => p.session_id === mySessionId)?.is_host === 1;
 
   const copyInvite = () => {
-    const url = window.location.origin + "?room=" + room.room_code;
+    const isLocalOrigin = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+    const baseOrigin = isLocalOrigin
+      ? (hostUrls?.publicUrl || hostUrls?.lanUrl || window.location.origin)
+      : window.location.origin;
+    const url = `${baseOrigin.replace(/\/+$/, "")}/?room=${room.room_code}`;
     navigator.clipboard.writeText(url);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);

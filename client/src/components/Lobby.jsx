@@ -1,22 +1,24 @@
 import React, { useState } from "react";
 import { Users, Copy, Check, ArrowRight, ShieldCheck, Play, Globe, Wifi } from "lucide-react";
 
-export function Lobby({ room, teams, participants, mySessionId, onClaimTeam, onStartTrading, onAdvanceToRetention }) {
+export function Lobby({ room, hostUrls, teams, participants, mySessionId, onClaimTeam, onStartTrading, onAdvanceToRetention }) {
   const [copiedType, setCopiedType] = useState(null);
   const isHost = participants.find(p => p.session_id === mySessionId)?.is_host === 1;
   const myParticipant = participants.find(p => p.session_id === mySessionId);
   const myTeamId = myParticipant?.team_id;
   const claimedCount = teams.filter(t => t.claimed).length;
 
-  // Detect current site origin automatically (works for Render, Cloud, Local, or Custom Domain)
+  // Detect current site origin automatically (works for Tunnel, Cloud, LAN, or Localhost)
   const currentOrigin = window.location.origin;
   const isLocalhost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
-  
-  // Direct share link using the actual live website domain
-  const shareUrl = `${currentOrigin}/?room=${room.room_code}`;
-  
-  // Local Wi-Fi IP link (only applicable if running on a local home PC)
-  const wifiUrl = `http://192.168.1.5:4000/?room=${room.room_code}`;
+
+  // Primary internet shareable URL: use active Cloudflare Tunnel publicUrl if host opened via localhost
+  const publicBase = isLocalhost && hostUrls?.publicUrl ? hostUrls.publicUrl : currentOrigin;
+  const shareUrl = `${publicBase.replace(/\/+$/, "")}/?room=${room.room_code}`;
+
+  // Dynamic Local Wi-Fi IP link detected directly from host PC network interface
+  const lanBase = hostUrls?.lanUrl || currentOrigin;
+  const wifiUrl = `${lanBase.replace(/\/+$/, "")}/?room=${room.room_code}`;
 
   const copyLink = (url, type) => {
     navigator.clipboard.writeText(url);
@@ -104,43 +106,43 @@ export function Lobby({ room, teams, participants, mySessionId, onClaimTeam, onS
             </button>
           </div>
         ) : (
-          /* Local Testing on PC */
+          /* Local Hosting on PC (Public Tunnel + Dynamic Local Wi-Fi IP) */
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 bg-sky-500/10 border border-sky-500/30 rounded-2xl flex flex-col justify-between gap-3 shadow">
+            <div className="p-4 bg-amber-500/10 border border-amber-400/40 rounded-2xl flex flex-col justify-between gap-3 shadow">
               <div>
-                <div className="flex items-center gap-2 text-sky-400 font-bold text-xs uppercase tracking-wide mb-1">
-                  <Wifi className="w-4 h-4" />
-                  <span>Option 1: Friends on the SAME Wi-Fi</span>
+                <div className="flex items-center gap-2 text-amber-300 font-bold text-xs uppercase tracking-wide mb-1">
+                  <Globe className="w-4 h-4 text-amber-400" />
+                  <span>{hostUrls?.publicUrl ? "Option 1: Public Internet Link (Works Anywhere)" : "Option 1: Active Browser Link"}</span>
                 </div>
-                <div className="text-xs font-mono text-slate-300 break-all bg-slate-900/60 p-2 rounded-lg border border-slate-800">
-                  {wifiUrl}
-                </div>
-              </div>
-              <button
-                onClick={() => copyLink(wifiUrl, "wifi")}
-                className="w-full py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow"
-              >
-                {copiedType === "wifi" ? <Check className="w-4 h-4 text-emerald-950" /> : <Copy className="w-4 h-4" />}
-                <span>{copiedType === "wifi" ? "Copied Wi-Fi Link!" : "Copy Same-Wi-Fi Link"}</span>
-              </button>
-            </div>
-
-            <div className="p-4 bg-purple-500/10 border border-purple-500/30 rounded-2xl flex flex-col justify-between gap-3 shadow">
-              <div>
-                <div className="flex items-center gap-2 text-purple-300 font-bold text-xs uppercase tracking-wide mb-1">
-                  <Globe className="w-4 h-4 text-purple-400" />
-                  <span>Option 2: Direct Active Link</span>
-                </div>
-                <div className="text-xs font-mono text-slate-300 break-all bg-slate-900/60 p-2 rounded-lg border border-slate-800">
+                <div className="text-xs font-mono text-slate-200 break-all bg-slate-900/80 p-2.5 rounded-lg border border-slate-700 select-all">
                   {shareUrl}
                 </div>
               </div>
               <button
                 onClick={() => copyLink(shareUrl, "share")}
-                className="w-full py-2 rounded-xl bg-purple-500 hover:bg-purple-400 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow"
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow"
               >
-                {copiedType === "share" ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
-                <span>{copiedType === "share" ? "Copied Link!" : "Copy Direct Link"}</span>
+                {copiedType === "share" ? <Check className="w-4 h-4 text-emerald-950" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedType === "share" ? "Copied Public Invite Link!" : "Copy Public Invite Link"}</span>
+              </button>
+            </div>
+
+            <div className="p-4 bg-sky-500/10 border border-sky-500/30 rounded-2xl flex flex-col justify-between gap-3 shadow">
+              <div>
+                <div className="flex items-center gap-2 text-sky-400 font-bold text-xs uppercase tracking-wide mb-1">
+                  <Wifi className="w-4 h-4" />
+                  <span>Option 2: Friends on the SAME Wi-Fi / Hotspot</span>
+                </div>
+                <div className="text-xs font-mono text-slate-300 break-all bg-slate-900/60 p-2.5 rounded-lg border border-slate-800 select-all">
+                  {wifiUrl}
+                </div>
+              </div>
+              <button
+                onClick={() => copyLink(wifiUrl, "wifi")}
+                className="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow"
+              >
+                {copiedType === "wifi" ? <Check className="w-4 h-4 text-emerald-950" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedType === "wifi" ? "Copied Wi-Fi Link!" : "Copy Same-Wi-Fi Link"}</span>
               </button>
             </div>
           </div>

@@ -1,11 +1,19 @@
 import { io } from "socket.io-client";
 
 // Resolve connection target:
-// If Vite dev server on port 3000 or 5173, point directly to backend port 4000
+// Supports optional public VITE_BACKEND_URL when static frontend is hosted on a separate CDN;
+// defaults to local backend in Vite dev or same-origin in single-service production.
+const configuredBackendOrigin = (import.meta.env?.VITE_BACKEND_URL || "").replace(/\/+$/, "");
+
 const socketUrl =
-  window.location.port === "3000" || window.location.port === "5173"
+  configuredBackendOrigin ||
+  (window.location.port === "3000" || window.location.port === "5173"
     ? `http://${window.location.hostname}:4000`
-    : window.location.origin;
+    : window.location.origin);
+
+export function apiUrl(pathname) {
+  return configuredBackendOrigin ? `${configuredBackendOrigin}${pathname}` : pathname;
+}
 
 export const socket = io(socketUrl, {
   autoConnect: true,

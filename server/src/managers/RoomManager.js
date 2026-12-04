@@ -1,10 +1,96 @@
 import { db } from "../db/schema.js";
 import crypto from "crypto";
+import os from "os";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const publicUrlFilePath = path.join(__dirname, "../../../public_url.txt");
 
 // Active live rooms in-memory state (for fast timers and WebSockets)
 export const liveAuctionRooms = new Map();
 
+// Monotonically increasing state sequence number per room for differential sync & gap detection
+export const roomStateSeq = new Map();
+
 export class RoomManager {
+  static getHostUrls() {
+    const port = process.env.PORT || 4000;
+    let lanIp = null;
+    try {
+      const nets = os.networkInterfaces();
+      for (const list of Object.values(nets)) {
+        for (const net of list || []) {
+          if (net.family === "IPv4" && !net.internal) {
+            lanIp = net.address;
+            break;
+          }
+        }
+        if (lanIp) break;
+      }
+    } catch {}
+
+    let publicUrl = (process.env.PUBLIC_TUNNEL_URL || "").trim() || null;
+    if (!publicUrl) {
+      try {
+        if (fs.existsSync(publicUrlFilePath)) {
+          const content = fs.readFileSync(publicUrlFilePath, "utf8").trim();
+          if (content.startsWith("http")) {
+            publicUrl = content.replace(/\/+$/, "");
+          }
+        }
+      } catch {}
+    }
+
+    return {
+      publicUrl,
+      lanUrl: lanIp ? `http://${lanIp}:${port}` : null
+    };
+  }
+
+  static getSeq(roomId) {
+    if (!roomStateSeq.has(roomId)) {
+      roomStateSeq.set(roomId, 1);
+    }
+    return roomStateSeq.get(roomId);
+  }
+
+  static bumpSeq(roomId) {
+    const prevSeq = this.getSeq(roomId);
+    const seq = prevSeq + 1;
+    roomStateSeq.set(roomId, seq);
+    return { prevSeq, seq };
+  }
+
+  static getParticipantRow(roomId, sessionId) {
+    return db.prepare(`
+      SELECT p.*, t.name as team_name, t.short_name as team_short_name, t.color as team_color, t.logo_text as team_logo
+      FROM room_participants p
+      LEFT JOIN teams t ON p.team_id = t.id
+      WHERE p.room_id = ? AND p.session_id = ?
+    `).get(roomId, sessionId) || null;
+  }
+
+  static getEndBiddingVotes(roomId) {
+    const participants = db.prepare("SELECT team_id, vote_end_bidding FROM room_participants WHERE room_id = ?").all(roomId);
+    const claimedParticipants = participants.filter(p => p.team_id !== null);
+    const totalEligibleVoters = Math.max(1, claimedParticipants.length);
+    const majorityNeeded = Math.floor(totalEligibleVoters / 2) + 1;
+    const votedTeamIds = participants
+      .filter(p => p.vote_end_bidding === 1 && p.team_id !== null)
+      .map(p => p.team_id);
+
+    return {
+      count: votedTeamIds.length,
+      total: totalEligibleVoters,
+      needed: majorityNeeded,
+      votedTeamIds,
+      isMajority: votedTeamIds.length >= majorityNeeded
+    };
+  }
+
   static getFullRoomState(roomId) {
     const room = db.prepare("SELECT * FROM rooms WHERE id = ?").get(roomId);
     if (!room) return null;
@@ -238,6 +324,9 @@ export class RoomManager {
     });
 
     return {
+      seq: this.getSeq(roomId),
+      serverTime: Date.now(),
+      hostUrls: this.getHostUrls(),
       room,
       participants,
       teams: teamsWithSquads,

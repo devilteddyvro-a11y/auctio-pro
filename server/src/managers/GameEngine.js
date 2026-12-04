@@ -19,6 +19,8 @@ export class AutomatedAuctioneer {
     this.rtmFormerTeamName = null;
     this.rtmTimer = 10;
     this.currentPlayerBids = [];
+    this.deadlineAt = null;
+    this.deadlineTimeout = null;
   }
 
   clearTimers() {
@@ -30,26 +32,46 @@ export class AutomatedAuctioneer {
       clearTimeout(this.nextTimeout);
       this.nextTimeout = null;
     }
+    if (this.deadlineTimeout) {
+      clearTimeout(this.deadlineTimeout);
+      this.deadlineTimeout = null;
+    }
+  }
+
+  scheduleDeadline(durationSec, onExpire) {
+    this.clearTimers();
+    const durationMs = durationSec * 1000;
+    this.deadlineAt = Date.now() + durationMs;
+    this.deadlineTimeout = setTimeout(() => {
+      this.deadlineTimeout = null;
+      this.deadlineAt = null;
+      onExpire();
+    }, durationMs);
   }
 
   stop() {
     this.clearTimers();
+    this.deadlineAt = null;
     this.status = "IDLE";
   }
 
   getState() {
+    const now = Date.now();
+    const remainingSec = this.deadlineAt ? Math.max(0, Math.ceil((this.deadlineAt - now) / 1000)) : 0;
     return {
       currentPlayer: this.currentPlayer,
       currentBid: this.currentBid,
       highestBidderTeamId: this.highestBidderTeamId,
       highestBidderTeamName: this.highestBidderTeamName,
-      timer: this.timer,
+      timer: this.status === "RTM_CHECK" ? 0 : (this.deadlineAt ? remainingSec : this.timer),
       status: this.status,
       announcement: this.announcement,
       rtmFormerTeamId: this.rtmFormerTeamId,
       rtmFormerTeamName: this.rtmFormerTeamName,
-      rtmTimer: this.rtmTimer,
-      bids: this.currentPlayerBids
+      rtmTimer: this.status === "RTM_CHECK" ? (this.deadlineAt ? remainingSec : this.rtmTimer) : 10,
+      bids: this.currentPlayerBids,
+      deadlineAt: this.deadlineAt,
+      serverTime: now
     };
   }
 
@@ -82,9 +104,12 @@ export class AutomatedAuctioneer {
 
     if (!nextItem) {
       this.status = "FINISHED";
+      this.timer = 0;
+      this.deadlineAt = null;
       this.announcement = "The IPL 2027 Auction has concluded! All sets are complete.";
       this.currentPlayer = null;
       db.prepare("UPDATE rooms SET phase = 'COMPLETED', phase_ends_at = NULL WHERE id = ?").run(this.roomId);
+      RoomManager.bumpSeq(this.roomId);
       this.broadcastState();
       this.io.to(this.roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(this.roomId));
       return;
@@ -104,105 +129,124 @@ export class AutomatedAuctioneer {
     this.status = "BIDDING";
     this.announcement = `On the block: ${nextItem.name} (${nextItem.role}, ${nextItem.is_overseas ? "Overseas" : "India"}). Base price ₹${this.currentBid.toFixed(2)} Cr. 10s to open bid!`;
 
-    this.broadcastState();
     this.startCountdown();
+    this.broadcastState();
   }
 
   startCountdown() {
+    // Authoritative server deadline for 10s opening clock (clients render smooth countdown locally)
+    this.scheduleDeadline(10, () => this.handleBiddingExpired());
+  }
+
+  handleBiddingExpired() {
     this.clearTimers();
-    this.timerInterval = setInterval(() => {
-      if (this.status === "RTM_CHECK") {
-        this.rtmTimer--;
-        if (this.rtmTimer <= 0) {
-          this.clearTimers();
-          this.finalizeSale(this.highestBidderTeamId, this.highestBidderTeamName, false);
-        } else {
+    this.deadlineAt = null;
+    this.timer = 0;
+
+    if (this.highestBidderTeamId) {
+      // Bidding active and 15 seconds elapsed without higher bids -> Check RTM or Sold!
+      const formerTeam = this.rtmFormerTeamId;
+      if (formerTeam && formerTeam !== this.highestBidderTeamId) {
+        const purse = db.prepare("SELECT * FROM room_purses WHERE room_id = ? AND team_id = ?").get(this.roomId, formerTeam);
+        if (purse && purse.rtm_remaining > 0 && purse.purse_remaining >= this.currentBid) {
+          this.status = "RTM_CHECK";
+          this.rtmTimer = 10;
+          this.announcement = `RTM Triggered! ${this.rtmFormerTeamName} has 10 seconds to exercise their Right to Match at ₹${this.currentBid.toFixed(2)} Cr!`;
+          this.scheduleDeadline(10, () => {
+            this.finalizeSale(this.highestBidderTeamId, this.highestBidderTeamName, false);
+          });
           this.broadcastState();
+          return;
         }
-        return;
       }
 
-      this.timer--;
+      // No RTM or not eligible -> finalize sale
+      this.finalizeSale(this.highestBidderTeamId, this.highestBidderTeamName, false);
+    } else {
+      // No one placed a bid in the first 10 seconds -> Player goes UNSOLD
+      this.status = "UNSOLD";
+      this.announcement = `${this.currentPlayer.name} remains UNSOLD!`;
+      const nowTs = Date.now();
+      const unsoldEventId = crypto.randomUUID();
+      const newActivities = [];
 
-      if (this.timer <= 0) {
-        this.clearTimers();
+      db.prepare(`
+        UPDATE room_players SET status = 'UNSOLD' WHERE id = ?
+      `).run(this.currentPlayer.id);
 
-        if (this.highestBidderTeamId) {
-          // Bidding active and 15 seconds elapsed without higher bids -> Sold!
-          const formerTeam = this.rtmFormerTeamId;
-          if (formerTeam && formerTeam !== this.highestBidderTeamId) {
-            const purse = db.prepare("SELECT * FROM room_purses WHERE room_id = ? AND team_id = ?").get(this.roomId, formerTeam);
-            if (purse && purse.rtm_remaining > 0 && purse.purse_remaining >= this.currentBid) {
-              this.status = "RTM_CHECK";
-              this.rtmTimer = 10;
-              this.announcement = `RTM Triggered! ${this.rtmFormerTeamName} has 10 seconds to exercise their Right to Match at ₹${this.currentBid.toFixed(2)} Cr!`;
-              this.broadcastState();
-              this.timerInterval = setInterval(() => {
-                this.rtmTimer--;
-                if (this.rtmTimer <= 0) {
-                  this.clearTimers();
-                  this.finalizeSale(this.highestBidderTeamId, this.highestBidderTeamName, false);
-                } else {
-                  this.broadcastState();
-                }
-              }, 1000);
-              return;
-            }
-          }
+      db.prepare(`
+        INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
+        VALUES (?, ?, 'AUCTION_UNSOLD', NULL, ?, ?)
+      `).run(
+        unsoldEventId,
+        this.roomId,
+        JSON.stringify({ player: this.currentPlayer }),
+        nowTs
+      );
 
-          // No RTM or not eligible -> finalize sale
-          this.finalizeSale(this.highestBidderTeamId, this.highestBidderTeamName, false);
-        } else {
-          // No one placed a bid in the first 10 seconds -> Player goes UNSOLD
-          this.status = "UNSOLD";
-          this.announcement = `${this.currentPlayer.name} remains UNSOLD!`;
+      newActivities.push({
+        id: unsoldEventId,
+        eventType: "AUCTION_UNSOLD",
+        actorTeamId: null,
+        teamName: null,
+        teamShortName: null,
+        teamColor: null,
+        payload: { player: this.currentPlayer },
+        createdAt: nowTs
+      });
 
-          db.prepare(`
-            UPDATE room_players SET status = 'UNSOLD' WHERE id = ?
-          `).run(this.currentPlayer.id);
-
+      // Check if current set has completed
+      const curSetNum = this.currentPlayer.set_number;
+      let setCompleted = false;
+      if (curSetNum) {
+        const remaining = db.prepare(`
+          SELECT COUNT(*) as c FROM room_players
+          WHERE room_id = ? AND set_number = ? AND status IN ('AUCTION_POOL', 'UNDER_HAMMER')
+        `).get(this.roomId, curSetNum).c;
+        if (remaining === 0) {
+          setCompleted = true;
+          const setEventId = crypto.randomUUID();
           db.prepare(`
             INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
-            VALUES (?, ?, 'AUCTION_UNSOLD', NULL, ?, ?)
+            VALUES (?, ?, 'SET_COMPLETED', NULL, ?, ?)
           `).run(
-            crypto.randomUUID(),
+            setEventId,
             this.roomId,
-            JSON.stringify({ player: this.currentPlayer }),
-            Date.now()
+            JSON.stringify({ setName: this.currentPlayer.set_name, setNumber: curSetNum }),
+            nowTs + 1
           );
-
-          // Check if current set has completed
-          const curSetNum = this.currentPlayer.set_number;
-          if (curSetNum) {
-            const remaining = db.prepare(`
-              SELECT COUNT(*) as c FROM room_players
-              WHERE room_id = ? AND set_number = ? AND status IN ('AUCTION_POOL', 'UNDER_HAMMER')
-            `).get(this.roomId, curSetNum).c;
-            if (remaining === 0) {
-              db.prepare(`
-                INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
-                VALUES (?, ?, 'SET_COMPLETED', NULL, ?, ?)
-              `).run(
-                crypto.randomUUID(),
-                this.roomId,
-                JSON.stringify({ setName: this.currentPlayer.set_name, setNumber: curSetNum }),
-                Date.now()
-              );
-            }
-          }
-
-          this.broadcastState();
-          this.io.to(this.roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(this.roomId));
-
-          // Immediate transition: no artificial delay or countdown between players
-          setImmediate(() => {
-            this.nextPlayer();
+          newActivities.unshift({
+            id: setEventId,
+            eventType: "SET_COMPLETED",
+            actorTeamId: null,
+            teamName: null,
+            teamShortName: null,
+            teamColor: null,
+            payload: { setName: this.currentPlayer.set_name, setNumber: curSetNum },
+            createdAt: nowTs + 1
           });
         }
-      } else {
-        this.broadcastState();
       }
-    }, 1000);
+
+      this.broadcastState();
+
+      // Emit differential patch (~350 bytes) instead of resending full 160 KB room state
+      const { prevSeq, seq } = RoomManager.bumpSeq(this.roomId);
+      this.io.to(this.roomId).emit("ROOM_PATCH", {
+        prevSeq,
+        seq,
+        type: "PLAYER_UNSOLD",
+        roomPlayerId: this.currentPlayer.id,
+        setNumber: curSetNum,
+        setCompleted,
+        newActivities
+      });
+
+      // Immediate transition: no artificial delay or countdown between players
+      setImmediate(() => {
+        this.nextPlayer();
+      });
+    }
   }
 
   placeBid(teamId, teamName) {
@@ -269,9 +313,13 @@ export class AutomatedAuctioneer {
     this.status = "BIDDING";
     this.announcement = `Bid of ₹${nextBid.toFixed(2)} Cr placed by ${teamName}! 15s on the clock.`;
 
+    // Reset authoritative 15s deadline on the server
+    this.scheduleDeadline(15, () => this.handleBiddingExpired());
+
     const bidId = crypto.randomUUID();
+    const eventId = crypto.randomUUID();
     const nowTs = Date.now();
-    this.currentPlayerBids.unshift({
+    const newBid = {
       id: bidId,
       room_id: this.roomId,
       player_id: this.currentPlayer.player_id,
@@ -279,26 +327,63 @@ export class AutomatedAuctioneer {
       team_name: teamName,
       bid_amount: nextBid,
       created_at: nowTs
-    });
+    };
+    this.currentPlayerBids.unshift(newBid);
 
     db.prepare(`
       INSERT INTO auction_bids (id, room_id, player_id, team_id, bid_amount, created_at)
       VALUES (?, ?, ?, ?, ?, ?)
     `).run(bidId, this.roomId, this.currentPlayer.player_id, teamId, nextBid, nowTs);
 
+    const teamInfo = db.prepare("SELECT name, short_name, color FROM teams WHERE id = ?").get(teamId);
+    const eventPayload = {
+      player: { id: this.currentPlayer.id, name: this.currentPlayer.name, role: this.currentPlayer.role },
+      amount: nextBid,
+      teamName
+    };
+
     // Log bid event for real-time live activity history feed
     db.prepare(`
       INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
       VALUES (?, ?, 'BID_PLACED', ?, ?, ?)
     `).run(
-      crypto.randomUUID(),
+      eventId,
       this.roomId,
       teamId,
-      JSON.stringify({ player: this.currentPlayer, amount: nextBid, teamName }),
+      JSON.stringify(eventPayload),
       nowTs
     );
 
-    this.broadcastState();
+    const newActivity = {
+      id: eventId,
+      eventType: "BID_PLACED",
+      actorTeamId: teamId,
+      teamName: teamInfo?.name || teamName,
+      teamShortName: teamInfo?.short_name || teamId,
+      teamColor: teamInfo?.color || null,
+      payload: eventPayload,
+      createdAt: nowTs
+    };
+
+    // Emit compact differential bid patch (~380B) instead of resending currentPlayer + full bid history
+    const { prevSeq, seq } = RoomManager.bumpSeq(this.roomId);
+    this.io.to(this.roomId).emit("AUCTION_BID_PATCH", {
+      prevSeq,
+      seq,
+      roomPlayerId: this.currentPlayer.id,
+      playerId: this.currentPlayer.player_id,
+      currentBid: this.currentBid,
+      highestBidderTeamId: this.highestBidderTeamId,
+      highestBidderTeamName: this.highestBidderTeamName,
+      timer: 15,
+      deadlineAt: this.deadlineAt,
+      serverTime: nowTs,
+      status: "BIDDING",
+      announcement: this.announcement,
+      newBid,
+      newActivity
+    });
+
     return { success: true, nextBid };
   }
 
@@ -307,7 +392,7 @@ export class AutomatedAuctioneer {
       return { success: false, error: "RTM is not active for your team." };
     }
 
-    clearInterval(this.timerInterval);
+    this.clearTimers();
     this.finalizeSale(teamId, teamName, true);
     return { success: true };
   }
@@ -317,15 +402,21 @@ export class AutomatedAuctioneer {
       return { success: false, error: "RTM is not active for your team." };
     }
 
-    clearInterval(this.timerInterval);
+    this.clearTimers();
     this.finalizeSale(this.highestBidderTeamId, this.highestBidderTeamName, false);
     return { success: true };
   }
 
   finalizeSale(winningTeamId, winningTeamName, viaRTM = false) {
     this.clearTimers();
+    this.deadlineAt = null;
+    this.timer = 0;
     this.status = "SOLD";
     this.announcement = `SOLD! ${this.currentPlayer.name} sold to ${winningTeamName} for ₹${this.currentBid.toFixed(2)} Cr${viaRTM ? " (via RTM!)" : "!"}`;
+
+    const nowTs = Date.now();
+    const soldEventId = crypto.randomUUID();
+    const newActivities = [];
 
     const tx = db.transaction(() => {
       // 1. Assign player to team (keep auction_order = 1 so player remains tracked as Sold in Player Sets)
@@ -349,38 +440,93 @@ export class AutomatedAuctioneer {
         INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
         VALUES (?, ?, 'AUCTION_SOLD', ?, ?, ?)
       `).run(
-        crypto.randomUUID(),
+        soldEventId,
         this.roomId,
         winningTeamId,
         JSON.stringify({ player: this.currentPlayer, price: this.currentBid, viaRTM }),
-        Date.now()
+        nowTs
       );
     });
 
     tx();
 
+    const winningTeamInfo = db.prepare("SELECT name, short_name, color FROM teams WHERE id = ?").get(winningTeamId);
+    newActivities.push({
+      id: soldEventId,
+      eventType: "AUCTION_SOLD",
+      actorTeamId: winningTeamId,
+      teamName: winningTeamInfo?.name || winningTeamName,
+      teamShortName: winningTeamInfo?.short_name || winningTeamId,
+      teamColor: winningTeamInfo?.color || null,
+      payload: { player: { id: this.currentPlayer.id, name: this.currentPlayer.name, role: this.currentPlayer.role }, price: this.currentBid, viaRTM },
+      createdAt: nowTs
+    });
+
     // Check if current set has completed
     const curSetNum = this.currentPlayer.set_number;
+    let setCompleted = false;
     if (curSetNum) {
       const remaining = db.prepare(`
         SELECT COUNT(*) as c FROM room_players
         WHERE room_id = ? AND set_number = ? AND status IN ('AUCTION_POOL', 'UNDER_HAMMER')
       `).get(this.roomId, curSetNum).c;
       if (remaining === 0) {
+        setCompleted = true;
+        const setEventId = crypto.randomUUID();
         db.prepare(`
           INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
           VALUES (?, ?, 'SET_COMPLETED', NULL, ?, ?)
         `).run(
-          crypto.randomUUID(),
+          setEventId,
           this.roomId,
           JSON.stringify({ setName: this.currentPlayer.set_name, setNumber: curSetNum }),
-          Date.now()
+          nowTs + 1
         );
+        newActivities.unshift({
+          id: setEventId,
+          eventType: "SET_COMPLETED",
+          actorTeamId: null,
+          teamName: null,
+          teamShortName: null,
+          teamColor: null,
+          payload: { setName: this.currentPlayer.set_name, setNumber: curSetNum },
+          createdAt: nowTs + 1
+        });
       }
     }
 
+    const squadPlayer = db.prepare(`
+      SELECT rp.*, pl.name, pl.role, pl.country, pl.is_overseas, pl.acquisition_type as orig_acq,
+             COALESCE(rp.image_url, pl.image_url) as image_url
+      FROM room_players rp
+      JOIN players pl ON rp.player_id = pl.id
+      WHERE rp.id = ?
+    `).get(this.currentPlayer.id);
+
+    const updatedPurse = db.prepare(`
+      SELECT * FROM room_purses WHERE room_id = ? AND team_id = ?
+    `).get(this.roomId, winningTeamId);
+
     this.broadcastState();
-    this.io.to(this.roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(this.roomId));
+
+    // Emit compact differential sale patch (~850B) instead of resending full 160 KB room state
+    const { prevSeq, seq } = RoomManager.bumpSeq(this.roomId);
+    this.io.to(this.roomId).emit("ROOM_PATCH", {
+      prevSeq,
+      seq,
+      type: "PLAYER_SOLD",
+      roomPlayerId: this.currentPlayer.id,
+      setNumber: curSetNum,
+      setCompleted,
+      winningTeamId,
+      winningTeamShort: winningTeamInfo?.short_name || winningTeamId,
+      winningTeamName: winningTeamInfo?.name || winningTeamName,
+      price: this.currentBid,
+      viaRTM,
+      squadPlayer,
+      updatedPurse,
+      newActivities
+    });
 
     // Immediate transition: no artificial delay or countdown between players
     setImmediate(() => {
@@ -400,6 +546,7 @@ export class GameEngine {
       WHERE id = ?
     `).run(Date.now(), endsAt, roomId);
 
+    RoomManager.bumpSeq(roomId);
     io.to(roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(roomId));
 
     // Server-authoritative timer for 300 seconds
@@ -421,6 +568,7 @@ export class GameEngine {
       UPDATE rooms SET phase = 'RETENTION', phase_started_at = ?, phase_ends_at = NULL WHERE id = ?
     `).run(Date.now(), roomId);
 
+    RoomManager.bumpSeq(roomId);
     io.to(roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(roomId));
   }
 
@@ -773,6 +921,7 @@ export class GameEngine {
     liveAuctionRooms.set(roomId, auctioneer);
     auctioneer.start();
 
+    RoomManager.bumpSeq(roomId);
     io.to(roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(roomId));
     return { success: true };
   }
