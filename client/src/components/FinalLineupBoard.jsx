@@ -3,7 +3,7 @@ import confetti from "canvas-confetti";
 import {
   Trophy, Shield, Users, Check, AlertCircle, Sparkles, Edit3, Eye,
   Crown, Star, X, CheckCircle2, ChevronRight, AlertTriangle,
-  GripVertical, ArrowUp, ArrowDown
+  GripVertical, ArrowUp, ArrowDown, Download, FileText
 } from "lucide-react";
 
 // Exact 10 franchise layout sequence as drawn in user sketch:
@@ -365,6 +365,200 @@ export function FinalLineupBoard({
 
   const publishedCount = teams.filter(t => t.lineup).length;
 
+  // Build ordered export rows for all 10 teams (full squad, batting order #1-#11, impact, subs, reserves, role)
+  const buildOrderedTeamExport = () => {
+    const orderedTeamIds = [...ROW_1_TEAM_IDS, ...ROW_2_TEAM_IDS];
+    const orderedTeams = orderedTeamIds
+      .map(id => teams.find(t => t.id === id))
+      .filter(Boolean);
+    for (const t of teams) {
+      if (!orderedTeams.some(ot => ot.id === t.id)) orderedTeams.push(t);
+    }
+
+    return orderedTeams.map(team => {
+      const squad = team.squad || [];
+      const lineup = team.lineup || null;
+      const squadByPlayerId = {};
+      for (const p of squad) {
+        squadByPlayerId[p.player_id] = p;
+      }
+
+      const rows = [];
+      const usedIds = new Set();
+
+      if (lineup) {
+        (lineup.playing_11_ids || []).forEach((pid, idx) => {
+          const p = squadByPlayerId[pid];
+          if (!p) return;
+          usedIds.add(pid);
+          const tags = [];
+          if (lineup.captain_id === pid) tags.push("C");
+          if (lineup.wicketkeeper_id === pid) tags.push("WK");
+          rows.push({
+            teamShort: team.short_name,
+            teamName: team.name,
+            owner: team.ownerName || "AI Franchise",
+            battingOrder: idx + 1,
+            slotCategory: "Playing XI",
+            playerName: p.name,
+            role: p.role,
+            designation: tags.join(" & "),
+            overseas: p.is_overseas === 1 ? "Overseas" : "India",
+            priceCr: Number(p.price || 0).toFixed(2)
+          });
+        });
+
+        (lineup.impact_player_ids || []).forEach((pid, idx) => {
+          const p = squadByPlayerId[pid];
+          if (!p) return;
+          usedIds.add(pid);
+          rows.push({
+            teamShort: team.short_name,
+            teamName: team.name,
+            owner: team.ownerName || "AI Franchise",
+            battingOrder: `Impact ${idx + 1}`,
+            slotCategory: "Impact Player",
+            playerName: p.name,
+            role: p.role,
+            designation: "",
+            overseas: p.is_overseas === 1 ? "Overseas" : "India",
+            priceCr: Number(p.price || 0).toFixed(2)
+          });
+        });
+
+        (lineup.substitute_ids || []).forEach((pid, idx) => {
+          const p = squadByPlayerId[pid];
+          if (!p) return;
+          usedIds.add(pid);
+          rows.push({
+            teamShort: team.short_name,
+            teamName: team.name,
+            owner: team.ownerName || "AI Franchise",
+            battingOrder: `Sub ${idx + 1}`,
+            slotCategory: "Substitute",
+            playerName: p.name,
+            role: p.role,
+            designation: "",
+            overseas: p.is_overseas === 1 ? "Overseas" : "India",
+            priceCr: Number(p.price || 0).toFixed(2)
+          });
+        });
+      }
+
+      let extraNum = rows.length + 1;
+      for (const p of squad) {
+        if (usedIds.has(p.player_id)) continue;
+        rows.push({
+          teamShort: team.short_name,
+          teamName: team.name,
+          owner: team.ownerName || "AI Franchise",
+          battingOrder: lineup ? `Reserve ${extraNum}` : extraNum,
+          slotCategory: lineup ? "Reserve Squad" : (squad.length >= 18 ? "Squad (Lineup Pending)" : "Squad (<18 Ineligible)"),
+          playerName: p.name,
+          role: p.role,
+          designation: "",
+          overseas: p.is_overseas === 1 ? "Overseas" : "India",
+          priceCr: Number(p.price || 0).toFixed(2)
+        });
+        extraNum++;
+      }
+
+      return { team, rows };
+    });
+  };
+
+  const triggerFileDownload = (content, mimeType, filename) => {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const csvCell = (val) => {
+    const str = String(val ?? "");
+    return `"${str.replace(/"/g, '""')}"`;
+  };
+
+  const handleDownloadCSV = () => {
+    const exported = buildOrderedTeamExport();
+    const header = [
+      "Team",
+      "Team Name",
+      "Owner",
+      "Batting Order / Slot",
+      "Category",
+      "Player Name",
+      "Role",
+      "Designation",
+      "Origin",
+      "Price (Cr)"
+    ];
+    const lines = [header.map(csvCell).join(",")];
+    for (const { rows } of exported) {
+      for (const r of rows) {
+        lines.push([
+          r.teamShort,
+          r.teamName,
+          r.owner,
+          r.battingOrder,
+          r.slotCategory,
+          r.playerName,
+          r.role,
+          r.designation,
+          r.overseas,
+          r.priceCr
+        ].map(csvCell).join(","));
+      }
+    }
+    const code = room?.room_code || "IPL2027";
+    triggerFileDownload("\uFEFF" + lines.join("\r\n"), "text/csv;charset=utf-8;", `IPL_Squads_${code}.csv`);
+  };
+
+  const handleDownloadTXT = () => {
+    const exported = buildOrderedTeamExport();
+    const code = room?.room_code || "IPL2027";
+    const out = [
+      `====================================================================`,
+      `TATA IPL 2027 MEGA AUCTION - ALL 10 TEAMS SQUADS & BATTING ORDERS`,
+      `Room Code: ${code}   |   Exported: ${new Date().toLocaleString()}`,
+      `====================================================================`,
+      ""
+    ];
+
+    for (const { team, rows } of exported) {
+      const squadLen = (team.squad || []).length;
+      const statusText = squadLen < 18
+        ? `Ineligible (${squadLen} players)`
+        : team.lineup
+        ? `Lineup Published (${squadLen} players)`
+        : `Lineup Pending (${squadLen} players)`;
+
+      out.push(`--------------------------------------------------------------------`);
+      out.push(`${team.short_name} - ${team.name} | Owner: ${team.ownerName || "AI Franchise"} | ${statusText}`);
+      out.push(`--------------------------------------------------------------------`);
+
+      if (rows.length === 0) {
+        out.push("  (No players in squad)");
+      } else {
+        for (const r of rows) {
+          const orderStr = String(r.battingOrder).padEnd(11, " ");
+          const catStr = `[${r.slotCategory}]`.padEnd(16, " ");
+          const desigStr = r.designation ? ` (${r.designation})` : "";
+          const osStr = r.overseas === "Overseas" ? " [OS]" : "";
+          out.push(`  ${orderStr} ${catStr} ${r.playerName}${desigStr}${osStr} — ${r.role} (₹${r.priceCr} Cr)`);
+        }
+      }
+      out.push("");
+    }
+
+    triggerFileDownload(out.join("\r\n"), "text/plain;charset=utf-8;", `IPL_Squads_${code}.txt`);
+  };
+
   return (
     <div className="max-w-[1700px] mx-auto px-4 py-6 space-y-6">
       {/* Top Banner: Stage Title & User Action */}
@@ -395,12 +589,35 @@ export function FinalLineupBoard({
             </p>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="px-4 py-2 bg-slate-900 border border-slate-700/80 rounded-2xl text-center">
               <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Lineups Published</div>
               <div className="text-xl font-black text-amber-400 font-teko">
                 {publishedCount} / {teams.length}
               </div>
+            </div>
+
+            {/* Download All 10 Teams Squads (Available to Host, Spectators & Players) */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadCSV}
+                className="px-4 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition active:scale-95 shadow"
+                title="Download all 10 teams squads, batting order & roles as CSV"
+              >
+                <Download className="w-4 h-4 text-emerald-400" />
+                <span>Download CSV</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadTXT}
+                className="px-4 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-bold flex items-center gap-1.5 transition active:scale-95 shadow"
+                title="Download all 10 teams squads, batting order & roles as TXT"
+              >
+                <FileText className="w-4 h-4 text-sky-400" />
+                <span>Download TXT</span>
+              </button>
             </div>
 
             {myTeam && (
