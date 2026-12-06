@@ -3,7 +3,7 @@ import {
   Eye, Radio, Users, Shield, Clock, Layers,
   Activity, CheckCircle2, XCircle, ArrowUpRight, Award,
   ChevronRight, Sparkles, ArrowLeftRight, Lock, ArrowRight,
-  Copy, Check, Play, ShieldCheck, AlertOctagon, ArrowLeft
+  Copy, Check, Play, Pause, ShieldCheck, AlertOctagon, ArrowLeft, LogOut
 } from "lucide-react";
 import { PlayerSetsPanel } from "./PlayerSetsPanel";
 
@@ -22,6 +22,8 @@ export function SpectatorDashboard({
   onStartTrading = null,
   onAdvanceToRetention = null,
   onStartAuction = null,
+  onTogglePauseAuction = null,
+  onLeaveRoom = null,
   onAbandonRoom = null
 }) {
   // "live" automatically tracks current room phase (LOBBY -> TRADING -> RETENTION -> AUCTION)
@@ -961,36 +963,52 @@ export function SpectatorDashboard({
             </button>
           </div>
 
-          {/* Role / Host Header Actions */}
-          {(phase === "LOBBY" && onMoveToPlayer) || (isHost && onAbandonRoom) ? (
-            <div className="flex items-center gap-2 shrink-0">
-              {phase === "LOBBY" && onMoveToPlayer && (
-                <button
-                  onClick={onMoveToPlayer}
-                  className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition"
-                  title="Return to team claiming screen to pick a franchise"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Switch to Player</span>
-                </button>
-              )}
+          {/* Role / Leave / Host Header Actions */}
+          <div className="flex items-center gap-2 shrink-0">
+            {phase === "LOBBY" && onMoveToPlayer && (
+              <button
+                onClick={onMoveToPlayer}
+                className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition"
+                title="Return to team claiming screen to pick a franchise"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Switch to Player</span>
+              </button>
+            )}
 
-              {isHost && onAbandonRoom && (
-                <button
-                  onClick={() => {
-                    if (window.confirm("⚠️ Are you sure you want to ABANDON this room?\n\nThis will immediately end the auction for ALL participants and return everyone to the home screen.")) {
-                      onAbandonRoom();
-                    }
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 hover:bg-rose-500/25 text-xs font-bold flex items-center gap-1.5 transition"
-                  title="End and abandon this room for everyone"
-                >
-                  <AlertOctagon className="w-3.5 h-3.5" />
-                  <span>Abandon</span>
-                </button>
-              )}
-            </div>
-          ) : null}
+            {onLeaveRoom && (
+              <button
+                onClick={() => {
+                  const msg = isHost
+                    ? "Are you sure you want to leave this room? Admin control will automatically pass to the next participant who joined after you (FCFS)."
+                    : "Are you sure you want to leave this room?";
+                  if (window.confirm(msg)) {
+                    onLeaveRoom();
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 transition"
+                title="Leave this room"
+              >
+                <LogOut className="w-3.5 h-3.5 text-slate-400" />
+                <span>Leave Room</span>
+              </button>
+            )}
+
+            {isHost && onAbandonRoom && (
+              <button
+                onClick={() => {
+                  if (window.confirm("⚠️ Are you sure you want to ABANDON this room?\n\nThis will immediately end the auction for ALL participants and return everyone to the home screen.")) {
+                    onAbandonRoom();
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 hover:bg-rose-500/25 text-xs font-bold flex items-center gap-1.5 transition"
+                title="End and abandon this room for everyone"
+              >
+                <AlertOctagon className="w-3.5 h-3.5" />
+                <span>Abandon</span>
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -1066,6 +1084,20 @@ export function SpectatorDashboard({
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>{allRetentionsConfirmed ? "Launch Live Mega-Auction" : "Launch Auction (Locked Until All Confirm)"}</span>
+                </button>
+              )}
+
+              {phase === "AUCTION" && onTogglePauseAuction && (
+                <button
+                  onClick={onTogglePauseAuction}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition ${
+                    liveAuction?.isPaused
+                      ? "bg-emerald-500 hover:bg-emerald-400 text-slate-950 animate-pulse"
+                      : "bg-amber-400 hover:bg-amber-300 text-slate-950"
+                  }`}
+                >
+                  {liveAuction?.isPaused ? <Play className="w-3.5 h-3.5 fill-current" /> : <Pause className="w-3.5 h-3.5" />}
+                  <span>{liveAuction?.isPaused ? "Resume Auction" : "Pause Auction"}</span>
                 </button>
               )}
             </div>

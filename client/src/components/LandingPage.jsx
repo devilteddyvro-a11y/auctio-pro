@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { PlusCircle, LogIn, Trophy, RefreshCw, Cpu, Eye, Users, Layers, AlertCircle } from "lucide-react";
+import { ReviewBox } from "./ReviewBox";
 
 export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode, errorMessage }) {
   const [roomCodeInput, setRoomCodeInput] = useState(defaultRoomCode || "");
@@ -48,7 +49,7 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[350px] bg-amber-500/10 blur-[130px] rounded-full pointer-events-none"></div>
       <div className="absolute bottom-0 right-0 w-[500px] h-[300px] bg-purple-600/10 blur-[140px] rounded-full pointer-events-none"></div>
 
-      <div className="relative z-10 w-full max-w-lg">
+      <div className="relative z-10 w-full max-w-4xl">
 
         {/* Title & Logo */}
         <div className="text-center mb-6">
@@ -63,8 +64,11 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
           </p>
         </div>
 
-        {/* Card Form */}
-        <div className="bg-[#0e1424] border border-slate-800 rounded-2xl p-6 shadow-2xl backdrop-blur-sm">
+        {/* 2-Column Home Grid: Room Entry (Left) + Review Column (Right) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-7">
+            {/* Card Form */}
+            <div className="bg-[#0e1424] border border-slate-800 rounded-2xl p-6 shadow-2xl backdrop-blur-sm">
 
           {/* Header Banner */}
           {isInvite ? (
@@ -216,6 +220,13 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
               to know about more websites like this.
             </span>
           </a>
+        </div>
+          </div>
+
+          {/* Right Column: Home Page Review & Rating Box */}
+          <div className="lg:col-span-5">
+            <ReviewBox source="home" userName={userName} />
+          </div>
         </div>
 
       </div>

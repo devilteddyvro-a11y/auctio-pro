@@ -3,8 +3,9 @@ import confetti from "canvas-confetti";
 import {
   Trophy, Shield, Users, Check, AlertCircle, Sparkles, Edit3, Eye,
   Crown, Star, X, CheckCircle2, ChevronRight, AlertTriangle,
-  GripVertical, ArrowUp, ArrowDown, Download, FileText
+  GripVertical, ArrowUp, ArrowDown, Download, FileText, LogOut
 } from "lucide-react";
+import { ReviewBox } from "./ReviewBox";
 
 // Exact 10 franchise layout sequence as drawn in user sketch:
 // Row 1: CSK, RCB, MI, PBKS, RR
@@ -16,7 +17,9 @@ export function FinalLineupBoard({
   room,
   teams = [],
   mySessionId,
+  userName = "",
   isSpectator = false,
+  onLeaveRoom = null,
   onSubmitLineup
 }) {
   const [modalOpen, setModalOpen] = useState(false);
@@ -618,6 +621,21 @@ export function FinalLineupBoard({
                 <FileText className="w-4 h-4 text-sky-400" />
                 <span>Download TXT</span>
               </button>
+
+              {isSpectator && onLeaveRoom && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm("Are you sure you want to leave this room?")) {
+                      onLeaveRoom();
+                    }
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 transition active:scale-95 shadow"
+                >
+                  <LogOut className="w-4 h-4 text-slate-400" />
+                  <span>Leave Room</span>
+                </button>
+              )}
             </div>
 
             {myTeam && (
@@ -679,6 +697,11 @@ export function FinalLineupBoard({
             ))}
           </div>
         </div>
+      </div>
+
+      {/* End-of-Auction Review & Rating Section */}
+      <div className="max-w-2xl mx-auto pt-4">
+        <ReviewBox source="end" userName={userName} roomCode={room?.room_code} />
       </div>
 
       {/* INTERACTIVE LINEUP & DRAG-AND-DROP BATTING ORDER BUILDER MODAL */}

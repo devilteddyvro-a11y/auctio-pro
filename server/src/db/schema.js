@@ -163,6 +163,18 @@ export function initDatabase() {
       FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE,
       FOREIGN KEY (team_id) REFERENCES teams(id)
     );
+
+    -- User Reviews & Ratings
+    CREATE TABLE IF NOT EXISTS reviews (
+      id TEXT PRIMARY KEY,
+      session_id TEXT,
+      user_name TEXT,
+      room_code TEXT,
+      rating INTEGER NOT NULL,
+      comment TEXT,
+      source TEXT DEFAULT 'home',
+      created_at INTEGER NOT NULL
+    );
   `);
 
   try {

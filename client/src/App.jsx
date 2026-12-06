@@ -373,15 +373,24 @@ export default function App() {
       setChatMessages(prev => [...prev.slice(-49), msg]);
     };
 
-    const handleRoomAbandoned = () => {
+    const clearLocalRoomSession = () => {
       localStorage.removeItem("ipl_auction_room_id");
       activeRoomIdRef.current = null;
       seqRef.current = 0;
       joinedSocketKeyRef.current = "";
       setRoomData(null);
       setLiveAuction(null);
-      alert("The room admin has abandoned and ended the auction.");
+      setChatMessages([]);
       window.history.replaceState({}, document.title, window.location.pathname);
+    };
+
+    const handleLeftRoom = () => {
+      clearLocalRoomSession();
+    };
+
+    const handleRoomAbandoned = () => {
+      clearLocalRoomSession();
+      alert("The room admin has abandoned and ended the auction.");
     };
 
     socket.on("ROOM_STATE_UPDATED", handleRoomStateUpdated);
@@ -390,6 +399,7 @@ export default function App() {
     socket.on("ROOM_PATCH", handleRoomPatch);
     socket.on("ACTION_ERROR", handleActionError);
     socket.on("CHAT_MESSAGE", handleChatMessage);
+    socket.on("LEFT_ROOM", handleLeftRoom);
     socket.on("ROOM_ABANDONED", handleRoomAbandoned);
 
     return () => {
@@ -399,6 +409,7 @@ export default function App() {
       socket.off("ROOM_PATCH", handleRoomPatch);
       socket.off("ACTION_ERROR", handleActionError);
       socket.off("CHAT_MESSAGE", handleChatMessage);
+      socket.off("LEFT_ROOM", handleLeftRoom);
       socket.off("ROOM_ABANDONED", handleRoomAbandoned);
     };
   }, [applyFullRoomState, resyncRoomState, updateClockOffset]);
@@ -408,7 +419,7 @@ export default function App() {
   useEffect(() => {
     const deadlineAt = liveAuction?.deadlineAt;
     const status = liveAuction?.status;
-    if (!deadlineAt || (status !== "BIDDING" && status !== "RTM_CHECK")) return;
+    if (liveAuction?.isPaused || !deadlineAt || (status !== "BIDDING" && status !== "RTM_CHECK")) return;
 
     const tickLocalClock = () => {
       const serverNow = Date.now() + clockOffsetRef.current;
@@ -617,6 +628,29 @@ export default function App() {
     socket.emit("ABANDON_ROOM", { roomId: roomData.room.id, sessionId });
   };
 
+  const handleLeaveRoom = () => {
+    if (!roomData) return;
+    socket.emit("LEAVE_ROOM", { roomId: roomData.room.id, sessionId });
+    localStorage.removeItem("ipl_auction_room_id");
+    activeRoomIdRef.current = null;
+    seqRef.current = 0;
+    joinedSocketKeyRef.current = "";
+    setRoomData(null);
+    setLiveAuction(null);
+    setChatMessages([]);
+    window.history.replaceState({}, document.title, window.location.pathname);
+  };
+
+  const handleTogglePauseAuction = () => {
+    if (!roomData) return;
+    const activeAuction = liveAuction || roomData.liveAuction;
+    if (activeAuction?.isPaused) {
+      socket.emit("RESUME_PAUSED_AUCTION", { roomId: roomData.room.id, sessionId });
+    } else {
+      socket.emit("PAUSE_AUCTION", { roomId: roomData.room.id, sessionId });
+    }
+  };
+
   const handleVoteEndBidding = (vote) => {
     if (!roomData) return;
     socket.emit("VOTE_END_BIDDING", { roomId: roomData.room.id, sessionId, vote });
@@ -655,7 +689,9 @@ export default function App() {
             room={roomData.room}
             teams={roomData.teams}
             mySessionId={sessionId}
+            userName={userName}
             isSpectator={true}
+            onLeaveRoom={handleLeaveRoom}
             onSubmitLineup={() => {}}
           />
         </div>
@@ -678,6 +714,8 @@ export default function App() {
         onStartTrading={handleStartTrading}
         onAdvanceToRetention={handleEndTrading}
         onStartAuction={handleStartAuction}
+        onTogglePauseAuction={handleTogglePauseAuction}
+        onLeaveRoom={handleLeaveRoom}
         onAbandonRoom={handleAbandonRoom}
       />
     );
@@ -691,7 +729,10 @@ export default function App() {
         participants={roomData.participants}
         mySessionId={sessionId}
         myTeam={myTeam}
+        isAuctionPaused={Boolean((liveAuction || roomData.liveAuction)?.isPaused)}
+        onTogglePauseAuction={handleTogglePauseAuction}
         onOpenSquadModal={() => setSquadModalOpen(true)}
+        onLeaveRoom={handleLeaveRoom}
         onAbandonRoom={handleAbandonRoom}
       />
 
@@ -758,6 +799,7 @@ export default function App() {
             room={roomData.room}
             teams={roomData.teams}
             mySessionId={sessionId}
+            userName={userName}
             onSubmitLineup={handleSubmitLineup}
           />
         )}

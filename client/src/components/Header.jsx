@@ -1,7 +1,18 @@
 import React, { useState } from "react";
-import { Copy, Check, Users, Shield, AlertOctagon } from "lucide-react";
+import { Copy, Check, Users, Shield, AlertOctagon, Pause, Play, LogOut } from "lucide-react";
 
-export function Header({ room, hostUrls, participants, mySessionId, onOpenSquadModal, myTeam, onAbandonRoom }) {
+export function Header({
+  room,
+  hostUrls,
+  participants,
+  mySessionId,
+  onOpenSquadModal,
+  myTeam,
+  isAuctionPaused = false,
+  onTogglePauseAuction,
+  onLeaveRoom,
+  onAbandonRoom
+}) {
   const [copied, setCopied] = useState(false);
   const isHost = participants.find(p => p.session_id === mySessionId)?.is_host === 1;
 
@@ -87,6 +98,41 @@ export function Header({ room, hostUrls, participants, mySessionId, onOpenSquadM
             <Shield className="w-4 h-4 text-indigo-400" />
             <span>All 10 Rosters</span>
           </button>
+
+          {/* Admin-Only Pause / Resume Auction Button */}
+          {isHost && room.phase === "AUCTION" && onTogglePauseAuction && (
+            <button
+              onClick={onTogglePauseAuction}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition shadow ${
+                isAuctionPaused
+                  ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 animate-pulse"
+                  : "bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25"
+              }`}
+              title={isAuctionPaused ? "Resume live auction timer" : "Pause live auction timer (Admin only)"}
+            >
+              {isAuctionPaused ? <Play className="w-3.5 h-3.5 fill-current" /> : <Pause className="w-3.5 h-3.5" />}
+              <span>{isAuctionPaused ? "Resume Auction" : "Pause Auction"}</span>
+            </button>
+          )}
+
+          {/* Leave Room Button (For ALL users; transfers Admin FCFS if Host leaves) */}
+          {onLeaveRoom && (
+            <button
+              onClick={() => {
+                const msg = isHost
+                  ? "Are you sure you want to leave this room? Admin control will automatically pass to the next participant who joined after you (FCFS)."
+                  : "Are you sure you want to leave this room?";
+                if (window.confirm(msg)) {
+                  onLeaveRoom();
+                }
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition shadow"
+              title="Leave this room"
+            >
+              <LogOut className="w-3.5 h-3.5 text-slate-400" />
+              <span>Leave Room</span>
+            </button>
+          )}
 
           {/* Admin Abandon Room Button */}
           {isHost && (

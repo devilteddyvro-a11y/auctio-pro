@@ -217,6 +217,56 @@ app.get("/api/rooms/:roomId", (req, res) => {
   res.json(state);
 });
 
+app.get("/api/reviews", (req, res) => {
+  const reviews = db.prepare(`
+    SELECT id, user_name, room_code, rating, comment, source, created_at
+    FROM reviews
+    ORDER BY created_at DESC
+    LIMIT 25
+  `).all();
+  const stats = db.prepare(`
+    SELECT COUNT(*) as total, COALESCE(AVG(rating), 0) as avgRating
+    FROM reviews
+  `).get();
+  res.json({
+    reviews,
+    total: stats.total,
+    avgRating: Number(Number(stats.avgRating || 0).toFixed(1))
+  });
+});
+
+app.post("/api/reviews", (req, res) => {
+  const { sessionId, userName, roomCode, rating, comment, source } = req.body || {};
+  const numericRating = Number(rating);
+  if (!Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
+    return res.status(400).json({ error: "Please select a star rating between 1 and 5." });
+  }
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const cleanName = (userName || "Anonymous").toString().trim().substring(0, 40) || "Anonymous";
+  const cleanComment = (comment || "").toString().trim().substring(0, 800);
+  const cleanRoomCode = roomCode ? String(roomCode).trim().substring(0, 20) : null;
+  const cleanSource = source === "end" ? "end" : "home";
+
+  db.prepare(`
+    INSERT INTO reviews (id, session_id, user_name, room_code, rating, comment, source, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, sessionId || null, cleanName, cleanRoomCode, numericRating, cleanComment, cleanSource, now);
+
+  res.json({
+    success: true,
+    review: {
+      id,
+      user_name: cleanName,
+      room_code: cleanRoomCode,
+      rating: numericRating,
+      comment: cleanComment,
+      source: cleanSource,
+      created_at: now
+    }
+  });
+});
+
 // Socket.io Real-time Handlers
 io.on("connection", (socket) => {
   let currentRoomId = null;
@@ -580,6 +630,62 @@ io.on("connection", (socket) => {
       time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     };
     io.to(roomId).emit("CHAT_MESSAGE", chatMsg);
+  });
+
+  socket.on("PAUSE_AUCTION", ({ roomId, sessionId } = {}) => {
+    const participant = getAuthorizedParticipant(roomId, sessionId);
+    if (!participant || participant.is_host !== 1) {
+      socket.emit("ACTION_ERROR", "Only the room admin can pause the auction.");
+      return;
+    }
+    const auctioneer = liveAuctionRooms.get(roomId);
+    if (!auctioneer) {
+      socket.emit("ACTION_ERROR", "No active live auction to pause.");
+      return;
+    }
+    const result = auctioneer.pause();
+    if (!result.success) {
+      socket.emit("ACTION_ERROR", result.error);
+    }
+  });
+
+  socket.on("RESUME_PAUSED_AUCTION", ({ roomId, sessionId } = {}) => {
+    const participant = getAuthorizedParticipant(roomId, sessionId);
+    if (!participant || participant.is_host !== 1) {
+      socket.emit("ACTION_ERROR", "Only the room admin can resume the auction.");
+      return;
+    }
+    const auctioneer = liveAuctionRooms.get(roomId);
+    if (!auctioneer) {
+      socket.emit("ACTION_ERROR", "No active live auction to resume.");
+      return;
+    }
+    const result = auctioneer.resume();
+    if (!result.success) {
+      socket.emit("ACTION_ERROR", result.error);
+    }
+  });
+
+  socket.on("LEAVE_ROOM", ({ roomId, sessionId } = {}) => {
+    const rId = roomId || currentRoomId;
+    const sId = sessionId || currentSessionId;
+    if (!rId || !sId) return;
+
+    const result = RoomManager.leaveRoom(rId, sId);
+    socket.leave(rId);
+    if (currentRoomId === rId) {
+      currentRoomId = null;
+    }
+
+    socket.emit("LEFT_ROOM");
+
+    if (result.success && !result.roomEnded) {
+      RoomManager.bumpSeq(rId);
+      const updatedState = RoomManager.getFullRoomState(rId);
+      if (updatedState) {
+        io.to(rId).emit("ROOM_STATE_UPDATED", updatedState);
+      }
+    }
   });
 
   socket.on("ABANDON_ROOM", ({ roomId, sessionId } = {}) => {

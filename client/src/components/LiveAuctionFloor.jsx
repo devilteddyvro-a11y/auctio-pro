@@ -133,11 +133,13 @@ export function LiveAuctionFloor({
   const reserveNeeded = neededFor18 * 0.30;
   const reserveOk = (myPurseRemaining - nextBid) >= reserveNeeded;
 
-  const canBid = myTeam && !isLeading && canAfford && overseasOk && squadOk && reserveOk &&
+  const isPaused = Boolean(liveAuction?.isPaused);
+  const canBid = !isPaused && myTeam && !isLeading && canAfford && overseasOk && squadOk && reserveOk &&
     (status === "BIDDING" || status === "GOING_1" || status === "GOING_2");
 
   let bidErrorReason = "";
-  if (!myTeam) bidErrorReason = "You haven't claimed a team.";
+  if (isPaused) bidErrorReason = "Auction is paused by the Admin.";
+  else if (!myTeam) bidErrorReason = "You haven't claimed a team.";
   else if (isLeading) bidErrorReason = "You hold the highest bid!";
   else if (!canAfford) bidErrorReason = `Purse too low (₹${myPurseRemaining.toFixed(2)} Cr left).`;
   else if (!overseasOk) bidErrorReason = "Overseas limit reached (8/8).";
@@ -149,6 +151,13 @@ export function LiveAuctionFloor({
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-4 space-y-5">
+
+      {/* Paused Banner */}
+      {isPaused && (
+        <div className="bg-amber-500/15 border-2 border-amber-400/60 rounded-2xl p-3.5 text-center text-amber-200 font-bold text-sm flex items-center justify-center gap-2 shadow-lg animate-pulse">
+          <span>⏸️ AUCTION PAUSED BY ADMIN — Timer is frozen until the Admin resumes.</span>
+        </div>
+      )}
 
       {/* Top Header: Voice Ticker Bar & Audio Control */}
       <div className="bg-[#0f172a]/90 border border-slate-800 rounded-2xl p-3.5 shadow-xl flex items-center justify-between gap-4 backdrop-blur-sm">

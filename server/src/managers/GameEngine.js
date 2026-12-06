@@ -21,6 +21,9 @@ export class AutomatedAuctioneer {
     this.currentPlayerBids = [];
     this.deadlineAt = null;
     this.deadlineTimeout = null;
+    this.isPaused = false;
+    this.pausedRemainingMs = null;
+    this.pausedStatus = null;
   }
 
   clearTimers() {
@@ -49,9 +52,64 @@ export class AutomatedAuctioneer {
     }, durationMs);
   }
 
+  pause() {
+    if (this.isPaused) {
+      return { success: false, error: "Auction is already paused." };
+    }
+    if (this.status !== "BIDDING" && this.status !== "RTM_CHECK") {
+      return { success: false, error: "Auction can only be paused during active bidding or RTM check." };
+    }
+
+    const remainingMs = this.deadlineAt ? Math.max(1000, this.deadlineAt - Date.now()) : 10000;
+    this.clearTimers();
+    this.pausedStatus = this.status;
+    this.pausedRemainingMs = remainingMs;
+    this.isPaused = true;
+    this.deadlineAt = null;
+    const frozenSec = Math.ceil(remainingMs / 1000);
+    if (this.pausedStatus === "RTM_CHECK") {
+      this.rtmTimer = frozenSec;
+    } else {
+      this.timer = frozenSec;
+    }
+    this.announcement = `Auction PAUSED by Admin (${frozenSec}s remaining). Waiting for Admin to resume.`;
+    this.broadcastState();
+    return { success: true, isPaused: true };
+  }
+
+  resume() {
+    if (!this.isPaused) {
+      return { success: false, error: "Auction is not paused." };
+    }
+    const targetStatus = this.pausedStatus || "BIDDING";
+    const sec = Math.max(1, Math.ceil((this.pausedRemainingMs || 10000) / 1000));
+    this.isPaused = false;
+    this.pausedStatus = null;
+    this.pausedRemainingMs = null;
+    this.status = targetStatus;
+
+    if (targetStatus === "RTM_CHECK") {
+      this.rtmTimer = sec;
+      this.announcement = `Auction RESUMED by Admin! ${this.rtmFormerTeamName} has ${sec}s to decide on RTM.`;
+      this.scheduleDeadline(sec, () => {
+        this.finalizeSale(this.highestBidderTeamId, this.highestBidderTeamName, false);
+      });
+    } else {
+      this.timer = sec;
+      this.announcement = `Auction RESUMED by Admin! ${sec}s remaining for ${this.currentPlayer?.name || "player"}.`;
+      this.scheduleDeadline(sec, () => this.handleBiddingExpired());
+    }
+
+    this.broadcastState();
+    return { success: true, isPaused: false };
+  }
+
   stop() {
     this.clearTimers();
     this.deadlineAt = null;
+    this.isPaused = false;
+    this.pausedStatus = null;
+    this.pausedRemainingMs = null;
     this.status = "IDLE";
   }
 
@@ -65,6 +123,7 @@ export class AutomatedAuctioneer {
       highestBidderTeamName: this.highestBidderTeamName,
       timer: this.status === "RTM_CHECK" ? 0 : (this.deadlineAt ? remainingSec : this.timer),
       status: this.status,
+      isPaused: this.isPaused,
       announcement: this.announcement,
       rtmFormerTeamId: this.rtmFormerTeamId,
       rtmFormerTeamName: this.rtmFormerTeamName,
@@ -250,6 +309,9 @@ export class AutomatedAuctioneer {
   }
 
   placeBid(teamId, teamName) {
+    if (this.isPaused) {
+      return { success: false, error: "Auction is currently paused by the Admin." };
+    }
     if (this.status !== "BIDDING" && this.status !== "GOING_1" && this.status !== "GOING_2" && this.status !== "INTRODUCING") {
       return { success: false, error: "Bidding is currently closed for this player." };
     }
@@ -388,6 +450,9 @@ export class AutomatedAuctioneer {
   }
 
   exerciseRTM(teamId, teamName) {
+    if (this.isPaused) {
+      return { success: false, error: "Auction is currently paused by the Admin." };
+    }
     if (this.status !== "RTM_CHECK" || teamId !== this.rtmFormerTeamId) {
       return { success: false, error: "RTM is not active for your team." };
     }
@@ -398,6 +463,9 @@ export class AutomatedAuctioneer {
   }
 
   declineRTM(teamId) {
+    if (this.isPaused) {
+      return { success: false, error: "Auction is currently paused by the Admin." };
+    }
     if (this.status !== "RTM_CHECK" || teamId !== this.rtmFormerTeamId) {
       return { success: false, error: "RTM is not active for your team." };
     }
