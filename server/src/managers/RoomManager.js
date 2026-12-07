@@ -534,5 +534,31 @@ export class RoomManager {
     tx();
     return result;
   }
+
+  static leaveRoom(roomId, sessionId) {
+    let result = { success: false, roomEnded: false };
+    const tx = db.transaction(() => {
+      const room = db.prepare("SELECT * FROM rooms WHERE id = ?").get(roomId);
+      const participant = db.prepare(
+        "SELECT * FROM room_participants WHERE room_id = ? AND session_id = ?"
+      ).get(roomId, sessionId);
+      if (!room || !participant) return;
+
+      // Only lobby participants are removed; once an auction starts, their seat is kept so they can rejoin.
+      if (room.phase !== "LOBBY") {
+        result = { success: true, roomEnded: false };
+        return;
+      }
+      if (participant.is_host === 1) {
+        db.prepare("UPDATE rooms SET phase = 'ENDED' WHERE id = ?").run(roomId);
+        result = { success: true, roomEnded: true };
+        return;
+      }
+      db.prepare("DELETE FROM room_participants WHERE room_id = ? AND session_id = ?").run(roomId, sessionId);
+      result = { success: true, roomEnded: false };
+    });
+    tx();
+    return result;
+  }
 }
 
