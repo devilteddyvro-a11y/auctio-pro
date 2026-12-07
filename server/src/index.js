@@ -688,11 +688,20 @@ io.on("connection", (socket) => {
 
     socket.emit("LEFT_ROOM");
 
-    if (result.success && !result.roomEnded) {
-      RoomManager.bumpSeq(rId);
-      const updatedState = RoomManager.getFullRoomState(rId);
-      if (updatedState) {
-        io.to(rId).emit("ROOM_STATE_UPDATED", updatedState);
+    if (result.success) {
+      if (result.roomEnded) {
+        const auctioneer = liveAuctionRooms.get(rId);
+        if (auctioneer) {
+          auctioneer.stop();
+          liveAuctionRooms.delete(rId);
+        }
+        io.to(rId).emit("ROOM_ABANDONED");
+      } else {
+        RoomManager.bumpSeq(rId);
+        const updatedState = RoomManager.getFullRoomState(rId);
+        if (updatedState) {
+          io.to(rId).emit("ROOM_STATE_UPDATED", updatedState);
+        }
       }
     }
   });
