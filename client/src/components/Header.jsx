@@ -45,7 +45,7 @@ export function Header({
   return (
     <header className="border-b border-slate-800/80 bg-[#0c1222]/90 backdrop-blur sticky top-0 z-40 px-4 lg:px-8 py-3">
       <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-        
+
         {/* Brand & Room Info */}
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
@@ -103,11 +103,10 @@ export function Header({
           {isHost && room.phase === "AUCTION" && onTogglePauseAuction && (
             <button
               onClick={onTogglePauseAuction}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition shadow ${
-                isAuctionPaused
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition shadow ${isAuctionPaused
                   ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 animate-pulse"
                   : "bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25"
-              }`}
+                }`}
               title={isAuctionPaused ? "Resume live auction timer" : "Pause live auction timer (Admin only)"}
             >
               {isAuctionPaused ? <Play className="w-3.5 h-3.5 fill-current" /> : <Pause className="w-3.5 h-3.5" />}

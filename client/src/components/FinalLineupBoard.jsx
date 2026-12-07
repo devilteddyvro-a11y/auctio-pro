@@ -3,9 +3,8 @@ import confetti from "canvas-confetti";
 import {
   Trophy, Shield, Users, Check, AlertCircle, Sparkles, Edit3, Eye,
   Crown, Star, X, CheckCircle2, ChevronRight, AlertTriangle,
-  GripVertical, ArrowUp, ArrowDown, Download, FileText, LogOut
+  GripVertical, ArrowUp, ArrowDown, Download, FileText
 } from "lucide-react";
-import { ReviewBox } from "./ReviewBox";
 
 // Exact 10 franchise layout sequence as drawn in user sketch:
 // Row 1: CSK, RCB, MI, PBKS, RR
@@ -17,9 +16,7 @@ export function FinalLineupBoard({
   room,
   teams = [],
   mySessionId,
-  userName = "",
   isSpectator = false,
-  onLeaveRoom = null,
   onSubmitLineup
 }) {
   const [modalOpen, setModalOpen] = useState(false);
@@ -538,8 +535,8 @@ export function FinalLineupBoard({
       const statusText = squadLen < 18
         ? `Ineligible (${squadLen} players)`
         : team.lineup
-        ? `Lineup Published (${squadLen} players)`
-        : `Lineup Pending (${squadLen} players)`;
+          ? `Lineup Published (${squadLen} players)`
+          : `Lineup Pending (${squadLen} players)`;
 
       out.push(`--------------------------------------------------------------------`);
       out.push(`${team.short_name} - ${team.name} | Owner: ${team.ownerName || "AI Franchise"} | ${statusText}`);
@@ -621,21 +618,6 @@ export function FinalLineupBoard({
                 <FileText className="w-4 h-4 text-sky-400" />
                 <span>Download TXT</span>
               </button>
-
-              {isSpectator && onLeaveRoom && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm("Are you sure you want to leave this room?")) {
-                      onLeaveRoom();
-                    }
-                  }}
-                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 transition active:scale-95 shadow"
-                >
-                  <LogOut className="w-4 h-4 text-slate-400" />
-                  <span>Leave Room</span>
-                </button>
-              )}
             </div>
 
             {myTeam && (
@@ -699,11 +681,6 @@ export function FinalLineupBoard({
         </div>
       </div>
 
-      {/* End-of-Auction Review & Rating Section */}
-      <div className="max-w-2xl mx-auto pt-4">
-        <ReviewBox source="end" userName={userName} roomCode={room?.room_code} />
-      </div>
-
       {/* INTERACTIVE LINEUP & DRAG-AND-DROP BATTING ORDER BUILDER MODAL */}
       {modalOpen && myTeam && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
@@ -746,11 +723,10 @@ export function FinalLineupBoard({
                   Playing XI: {selectedXI.length} / 11
                 </span>
                 <span className="text-slate-400">•</span>
-                <span className={`font-bold ${
-                  getTotalSelectedOS() <= 4
-                    ? "text-sky-400"
-                    : "text-rose-400"
-                }`}>
+                <span className={`font-bold ${getTotalSelectedOS() <= 4
+                  ? "text-sky-400"
+                  : "text-rose-400"
+                  }`}>
                   Total OS (11+4+2): {getTotalSelectedOS()} / 4 Max
                 </span>
                 <span className="text-slate-400">•</span>
@@ -758,11 +734,10 @@ export function FinalLineupBoard({
                   Impact: {selectedImpact.length} / 4
                 </span>
                 <span className="text-slate-400">•</span>
-                <span className={`font-bold ${
-                  mySquad.filter(p => selectedImpact.includes(p.player_id) && p.is_overseas === 1).length <= 1
-                    ? "text-purple-300"
-                    : "text-rose-400"
-                }`}>
+                <span className={`font-bold ${mySquad.filter(p => selectedImpact.includes(p.player_id) && p.is_overseas === 1).length <= 1
+                  ? "text-purple-300"
+                  : "text-rose-400"
+                  }`}>
                   Impact OS: {mySquad.filter(p => selectedImpact.includes(p.player_id) && p.is_overseas === 1).length} / 1 Max
                 </span>
                 <span className="text-slate-400">•</span>
@@ -809,15 +784,14 @@ export function FinalLineupBoard({
                           setDraggedIdx(null);
                         }}
                         onDragEnd={handleBattingDragEnd}
-                        className={`p-2.5 rounded-2xl border transition flex flex-wrap items-center justify-between gap-2 ${
-                          inXI
-                            ? "bg-amber-500/10 border-amber-400/50"
-                            : inImpact
+                        className={`p-2.5 rounded-2xl border transition flex flex-wrap items-center justify-between gap-2 ${inXI
+                          ? "bg-amber-500/10 border-amber-400/50"
+                          : inImpact
                             ? "bg-purple-500/10 border-purple-500/40"
                             : inSubs
-                            ? "bg-sky-500/10 border-sky-500/40"
-                            : "bg-slate-900/50 border-slate-800 hover:border-slate-700"
-                        }`}
+                              ? "bg-sky-500/10 border-sky-500/40"
+                              : "bg-slate-900/50 border-slate-800 hover:border-slate-700"
+                          }`}
                       >
                         {/* Player Info */}
                         <div className="flex items-center gap-2.5 min-w-[190px]">
@@ -848,11 +822,10 @@ export function FinalLineupBoard({
                           <button
                             type="button"
                             onClick={() => toggleXI(player.player_id)}
-                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${
-                              inXI
-                                ? "bg-amber-400 text-slate-950 shadow"
-                                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                            }`}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${inXI
+                              ? "bg-amber-400 text-slate-950 shadow"
+                              : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                              }`}
                           >
                             {inXI ? `✓ XI (#${xiPosition + 1})` : "+ XI"}
                           </button>
@@ -860,11 +833,10 @@ export function FinalLineupBoard({
                           <button
                             type="button"
                             onClick={() => toggleImpact(player.player_id)}
-                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${
-                              inImpact
-                                ? "bg-purple-500 text-white shadow"
-                                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                            }`}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${inImpact
+                              ? "bg-purple-500 text-white shadow"
+                              : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                              }`}
                           >
                             {inImpact ? "✓ Impact" : "+ Impact"}
                           </button>
@@ -872,11 +844,10 @@ export function FinalLineupBoard({
                           <button
                             type="button"
                             onClick={() => toggleSub(player.player_id)}
-                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${
-                              inSubs
-                                ? "bg-sky-500 text-slate-950 shadow"
-                                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                            }`}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${inSubs
+                              ? "bg-sky-500 text-slate-950 shadow"
+                              : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                              }`}
                           >
                             {inSubs ? "✓ Sub" : "+ Sub"}
                           </button>
@@ -925,13 +896,12 @@ export function FinalLineupBoard({
                           onDragOver={(e) => handleBattingDragOver(e, idx)}
                           onDrop={(e) => handleBattingDrop(e, idx)}
                           onDragEnd={handleBattingDragEnd}
-                          className={`p-2 rounded-xl border flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing select-none transition ${
-                            isDraggingThis
-                              ? "opacity-40 border-amber-400 bg-amber-500/10"
-                              : isDropTarget
+                          className={`p-2 rounded-xl border flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing select-none transition ${isDraggingThis
+                            ? "opacity-40 border-amber-400 bg-amber-500/10"
+                            : isDropTarget
                               ? "border-amber-400 bg-amber-500/20 ring-2 ring-amber-400/50 scale-[1.01]"
                               : "bg-slate-900 border-slate-800 hover:border-amber-500/40"
-                          }`}
+                            }`}
                         >
                           {/* Drag Handle + Batting Number + Name */}
                           <div className="flex items-center gap-2 min-w-0">
@@ -955,11 +925,10 @@ export function FinalLineupBoard({
                             <button
                               type="button"
                               onClick={() => setCaptainId(isC ? null : playerId)}
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-black transition ${
-                                isC
-                                  ? "bg-amber-400 text-slate-950 shadow"
-                                  : "bg-slate-800 text-slate-400 hover:text-amber-300"
-                              }`}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-black transition ${isC
+                                ? "bg-amber-400 text-slate-950 shadow"
+                                : "bg-slate-800 text-slate-400 hover:text-amber-300"
+                                }`}
                               title="Designate Captain (C)"
                             >
                               C
@@ -967,11 +936,10 @@ export function FinalLineupBoard({
                             <button
                               type="button"
                               onClick={() => setWicketkeeperId(isWK ? null : playerId)}
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-black transition ${
-                                isWK
-                                  ? "bg-sky-400 text-slate-950 shadow"
-                                  : "bg-slate-800 text-slate-400 hover:text-sky-300"
-                              }`}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-black transition ${isWK
+                                ? "bg-sky-400 text-slate-950 shadow"
+                                : "bg-slate-800 text-slate-400 hover:text-sky-300"
+                                }`}
                               title="Designate Wicketkeeper (WK)"
                             >
                               WK
@@ -1123,11 +1091,10 @@ function TeamLineupCard({ team, isMyTeam, onOpenBuilder, onReorderPublishedXI, o
 
   return (
     <div
-      className={`rounded-3xl border flex flex-col justify-between overflow-hidden shadow-xl transition-all duration-300 ${
-        isMyTeam
-          ? "bg-[#0d1527] border-amber-400 ring-2 ring-amber-400/30"
-          : "bg-[#0b101e] border-slate-800/90 hover:border-slate-700"
-      }`}
+      className={`rounded-3xl border flex flex-col justify-between overflow-hidden shadow-xl transition-all duration-300 ${isMyTeam
+        ? "bg-[#0d1527] border-amber-400 ring-2 ring-amber-400/30"
+        : "bg-[#0b101e] border-slate-800/90 hover:border-slate-700"
+        }`}
     >
       {/* Team Header */}
       <div className="p-4 border-b border-slate-800/80 bg-gradient-to-b from-slate-900/90 to-transparent">
@@ -1150,9 +1117,8 @@ function TeamLineupCard({ team, isMyTeam, onOpenBuilder, onReorderPublishedXI, o
             type="button"
             onClick={onInspectFullSquad}
             title="Click to inspect full squad"
-            className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-bold transition hover:scale-105 ${
-              isEligible ? "bg-slate-800 hover:bg-slate-700 text-slate-300" : "bg-rose-500/20 text-rose-300 border border-rose-500/30"
-            }`}
+            className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-bold transition hover:scale-105 ${isEligible ? "bg-slate-800 hover:bg-slate-700 text-slate-300" : "bg-rose-500/20 text-rose-300 border border-rose-500/30"
+              }`}
           >
             {squad.length} Players
           </button>
@@ -1212,13 +1178,11 @@ function TeamLineupCard({ team, isMyTeam, onOpenBuilder, onReorderPublishedXI, o
                         setCardDragIdx(null);
                         setCardDragOverIdx(null);
                       }}
-                      className={`px-2 py-1 rounded-lg border flex items-center justify-between text-[11px] transition ${
-                        canDragCardRows ? "cursor-grab active:cursor-grabbing select-none" : ""
-                      } ${
-                        isCardDropTarget
+                      className={`px-2 py-1 rounded-lg border flex items-center justify-between text-[11px] transition ${canDragCardRows ? "cursor-grab active:cursor-grabbing select-none" : ""
+                        } ${isCardDropTarget
                           ? "bg-amber-500/20 border-amber-400 ring-1 ring-amber-400"
                           : "bg-slate-900/80 border-slate-800/80"
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center gap-1.5 truncate">
                         {canDragCardRows && (

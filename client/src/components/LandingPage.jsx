@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { PlusCircle, LogIn, Trophy, RefreshCw, Cpu, Eye, Users, Layers, AlertCircle } from "lucide-react";
 import { ReviewBox } from "./ReviewBox";
+import { apiUrl } from "../utils/socket";
 
 export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode, errorMessage }) {
   const [roomCodeInput, setRoomCodeInput] = useState(defaultRoomCode || "");
@@ -13,6 +14,21 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
     return "";
   });
   const [localError, setLocalError] = useState("");
+  const [showWakeNotice, setShowWakeNotice] = useState(false);
+
+  // Pre-warm backend on mount so cold starts finish while the user types their name
+  useEffect(() => {
+    fetch(apiUrl("/health")).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!loading) {
+      setShowWakeNotice(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowWakeNotice(true), 2000);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   const isInvite = Boolean(defaultRoomCode);
   const activeError = errorMessage || localError;
@@ -128,6 +144,13 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
             <div className="mb-4 text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 rounded-xl flex items-start gap-2">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
               <span>{activeError}</span>
+            </div>
+          )}
+
+          {/* Cold-start wake-up notice when backend takes > 2s */}
+          {loading && showWakeNotice && (
+            <div className="mb-4 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 rounded-xl text-center animate-pulse">
+              Waking up auction server (may take 5–15s on first load)...
             </div>
           )}
 

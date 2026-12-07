@@ -133,13 +133,11 @@ export function LiveAuctionFloor({
   const reserveNeeded = neededFor18 * 0.30;
   const reserveOk = (myPurseRemaining - nextBid) >= reserveNeeded;
 
-  const isPaused = Boolean(liveAuction?.isPaused);
-  const canBid = !isPaused && myTeam && !isLeading && canAfford && overseasOk && squadOk && reserveOk &&
+  const canBid = myTeam && !isLeading && canAfford && overseasOk && squadOk && reserveOk &&
     (status === "BIDDING" || status === "GOING_1" || status === "GOING_2");
 
   let bidErrorReason = "";
-  if (isPaused) bidErrorReason = "Auction is paused by the Admin.";
-  else if (!myTeam) bidErrorReason = "You haven't claimed a team.";
+  if (!myTeam) bidErrorReason = "You haven't claimed a team.";
   else if (isLeading) bidErrorReason = "You hold the highest bid!";
   else if (!canAfford) bidErrorReason = `Purse too low (₹${myPurseRemaining.toFixed(2)} Cr left).`;
   else if (!overseasOk) bidErrorReason = "Overseas limit reached (8/8).";
@@ -151,13 +149,6 @@ export function LiveAuctionFloor({
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-4 space-y-5">
-
-      {/* Paused Banner */}
-      {isPaused && (
-        <div className="bg-amber-500/15 border-2 border-amber-400/60 rounded-2xl p-3.5 text-center text-amber-200 font-bold text-sm flex items-center justify-center gap-2 shadow-lg animate-pulse">
-          <span>⏸️ AUCTION PAUSED BY ADMIN — Timer is frozen until the Admin resumes.</span>
-        </div>
-      )}
 
       {/* Top Header: Voice Ticker Bar & Audio Control */}
       <div className="bg-[#0f172a]/90 border border-slate-800 rounded-2xl p-3.5 shadow-xl flex items-center justify-between gap-4 backdrop-blur-sm">
@@ -188,8 +179,8 @@ export function LiveAuctionFloor({
           <button
             onClick={() => setSoundEnabled(!soundEnabled)}
             className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${soundEnabled
-                ? "bg-amber-400/10 border-amber-400/30 text-amber-300"
-                : "bg-slate-800 border-slate-700 text-slate-400"
+              ? "bg-amber-400/10 border-amber-400/30 text-amber-300"
+              : "bg-slate-800 border-slate-700 text-slate-400"
               }`}
             title="Toggle Voice Announcements"
           >
@@ -226,8 +217,8 @@ export function LiveAuctionFloor({
             <button
               onClick={() => onVoteEndBidding(!hasVotedEndBidding)}
               className={`px-4 py-2 rounded-xl font-bold text-xs transition flex items-center gap-2 shadow ${hasVotedEndBidding
-                  ? "bg-rose-500/20 border border-rose-500/50 text-rose-300 hover:bg-rose-500/30"
-                  : "bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-400 hover:to-red-500 text-white shadow-rose-500/20 active:scale-95"
+                ? "bg-rose-500/20 border border-rose-500/50 text-rose-300 hover:bg-rose-500/30"
+                : "bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-400 hover:to-red-500 text-white shadow-rose-500/20 active:scale-95"
                 }`}
             >
               {hasVotedEndBidding ? (
@@ -273,10 +264,10 @@ export function LiveAuctionFloor({
               {/* Status Badge */}
               <div className="text-right">
                 <span className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wide border ${status === "GOING_2" ? "bg-rose-500/20 text-rose-300 border-rose-500/40 animate-pulse" :
-                    status === "GOING_1" ? "bg-amber-500/20 text-amber-300 border-amber-500/40" :
-                      status === "SOLD" ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" :
-                        status === "UNSOLD" ? "bg-slate-800 text-slate-400 border-slate-700" :
-                          "bg-sky-500/20 text-sky-300 border-sky-500/40"
+                  status === "GOING_1" ? "bg-amber-500/20 text-amber-300 border-amber-500/40" :
+                    status === "SOLD" ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" :
+                      status === "UNSOLD" ? "bg-slate-800 text-slate-400 border-slate-700" :
+                        "bg-sky-500/20 text-sky-300 border-sky-500/40"
                   }`}>
                   {status === "GOING_1" ? "Going Once" : status === "GOING_2" ? "Going Twice" : status}
                 </span>
@@ -360,10 +351,10 @@ export function LiveAuctionFloor({
                     }}
                     style={{ left: `${x}%`, top: `${y}%` }}
                     className={`absolute -translate-x-1/2 -translate-y-1/2 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl transition-all duration-300 flex flex-col items-center justify-center shadow-xl z-20 cursor-pointer ${isHighest
-                        ? "bg-gradient-to-b from-amber-400 to-amber-600 text-slate-950 font-black ring-4 ring-amber-400/50 scale-110 shadow-amber-500/40 animate-pulse"
-                        : isUserTeam
-                          ? "bg-slate-800 text-sky-200 border-2 border-sky-400 shadow-sky-500/20 hover:scale-105"
-                          : "bg-[#0e1628] text-slate-300 border border-slate-700/80 hover:border-slate-500 hover:scale-105"
+                      ? "bg-gradient-to-b from-amber-400 to-amber-600 text-slate-950 font-black ring-4 ring-amber-400/50 scale-110 shadow-amber-500/40 animate-pulse"
+                      : isUserTeam
+                        ? "bg-slate-800 text-sky-200 border-2 border-sky-400 shadow-sky-500/20 hover:scale-105"
+                        : "bg-[#0e1628] text-slate-300 border border-slate-700/80 hover:border-slate-500 hover:scale-105"
                       }`}
                     title={`Click to view ${team.name} squad & purse`}
                   >
@@ -452,8 +443,8 @@ export function LiveAuctionFloor({
                 onClick={() => onPlaceBid(myTeam.id, myTeam.name)}
                 disabled={!canBid}
                 className={`w-full py-4 px-6 rounded-2xl font-black text-xl sm:text-2xl font-teko tracking-wider uppercase transition flex items-center justify-center gap-3 shadow-2xl active:scale-[0.98] ${canBid
-                    ? "bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 shadow-amber-500/30 ring-2 ring-amber-400/40 cursor-pointer"
-                    : "bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/60"
+                  ? "bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-300 hover:to-amber-500 text-slate-950 shadow-amber-500/30 ring-2 ring-amber-400/40 cursor-pointer"
+                  : "bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/60"
                   }`}
               >
                 <Gavel className="w-6 h-6" />
@@ -486,8 +477,8 @@ export function LiveAuctionFloor({
             <button
               onClick={() => setActiveTab("chat")}
               className={`py-2 px-3 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition ${activeTab === "chat"
-                  ? "bg-amber-400 text-slate-950 shadow"
-                  : "text-slate-400 hover:text-slate-200"
+                ? "bg-amber-400 text-slate-950 shadow"
+                : "text-slate-400 hover:text-slate-200"
                 }`}
             >
               <MessageSquare className="w-4 h-4" />
@@ -499,8 +490,8 @@ export function LiveAuctionFloor({
                 if (!selectedTeam) setSelectedTeam(teams[0]);
               }}
               className={`py-2 px-3 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition ${activeTab === "squad"
-                  ? "bg-amber-400 text-slate-950 shadow"
-                  : "text-slate-400 hover:text-slate-200"
+                ? "bg-amber-400 text-slate-950 shadow"
+                : "text-slate-400 hover:text-slate-200"
                 }`}
             >
               <Users className="w-4 h-4" />
@@ -575,8 +566,8 @@ export function LiveAuctionFloor({
                     key={t.id}
                     onClick={() => setSelectedTeam(t)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-bold font-teko uppercase transition shrink-0 ${(selectedTeam?.id || teams[0].id) === t.id
-                        ? "bg-amber-400 text-slate-950 shadow"
-                        : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"
+                      ? "bg-amber-400 text-slate-950 shadow"
+                      : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"
                       }`}
                   >
                     {t.short_name}

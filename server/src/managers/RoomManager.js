@@ -30,7 +30,7 @@ export class RoomManager {
         }
         if (lanIp) break;
       }
-    } catch {}
+    } catch { }
 
     let publicUrl = (process.env.PUBLIC_TUNNEL_URL || "").trim() || null;
     if (!publicUrl) {
@@ -41,7 +41,7 @@ export class RoomManager {
             publicUrl = content.replace(/\/+$/, "");
           }
         }
-      } catch {}
+      } catch { }
     }
 
     return {
@@ -529,53 +529,6 @@ export class RoomManager {
       `).run(teamId, roomId, sessionId);
 
       result = { success: true };
-    });
-
-    tx();
-    return result;
-  }
-
-  static leaveRoom(roomId, sessionId) {
-    let result = { success: false, newHost: null, roomEnded: false };
-    const tx = db.transaction(() => {
-      const leaving = db.prepare(`
-        SELECT * FROM room_participants WHERE room_id = ? AND session_id = ?
-      `).get(roomId, sessionId);
-
-      if (!leaving) {
-        result = { success: true, newHost: null, roomEnded: false };
-        return;
-      }
-
-      db.prepare(`
-        DELETE FROM room_participants WHERE room_id = ? AND session_id = ?
-      `).run(roomId, sessionId);
-
-      const remaining = db.prepare(`
-        SELECT * FROM room_participants
-        WHERE room_id = ?
-        ORDER BY joined_at ASC, rowid ASC
-      `).all(roomId);
-
-      if (remaining.length === 0) {
-        db.prepare(`UPDATE rooms SET phase = 'ENDED', phase_ends_at = NULL WHERE id = ?`).run(roomId);
-        const auctioneer = liveAuctionRooms.get(roomId);
-        if (auctioneer) {
-          auctioneer.stop();
-          liveAuctionRooms.delete(roomId);
-        }
-        result = { success: true, newHost: null, roomEnded: true };
-        return;
-      }
-
-      let promotedHost = null;
-      if (leaving.is_host === 1) {
-        const nextHost = remaining[0]; // FCFS: earliest-joined user after Admin
-        db.prepare(`UPDATE room_participants SET is_host = 1 WHERE id = ?`).run(nextHost.id);
-        promotedHost = nextHost;
-      }
-
-      result = { success: true, newHost: promotedHost, roomEnded: false };
     });
 
     tx();

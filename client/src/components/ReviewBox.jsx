@@ -26,7 +26,7 @@ export function ReviewBox({ source = "home", userName: propUserName = "", roomCo
           setReviewsData(data);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   useEffect(() => {
@@ -130,11 +130,10 @@ export function ReviewBox({ source = "home", userName: propUserName = "", roomCo
                   aria-label={`Rate ${star} out of 5`}
                 >
                   <Star
-                    className={`w-5 h-5 transition ${
-                      star <= activeStars
-                        ? "fill-amber-400 text-amber-400"
-                        : "text-slate-600"
-                    }`}
+                    className={`w-5 h-5 transition ${star <= activeStars
+                      ? "fill-amber-400 text-amber-400"
+                      : "text-slate-600"
+                      }`}
                   />
                 </button>
               ))}

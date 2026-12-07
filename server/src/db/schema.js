@@ -5,7 +5,12 @@ import { fileURLToPath } from "url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const dbPath = path.join(__dirname, "../../auction.db");
+const dbPath = process.env.DB_PATH
+  ? path.resolve(process.env.DB_PATH)
+  : path.join(__dirname, "../../auction.db");
+
+// Ensure parent directory exists (e.g., /data for Railway persistent volume)
+fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
 // Initialize Database
 export const db = new Database(dbPath);

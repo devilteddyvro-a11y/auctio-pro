@@ -18,7 +18,12 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const server = http.createServer(app);
 
-app.use(cors({ origin: "*" }));
+const allowedOrigins = process.env.ALLOWED_ORIGIN
+  ? process.env.ALLOWED_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean)
+  : [];
+const corsOrigin = allowedOrigins.length > 0 ? allowedOrigins : "*";
+
+app.use(cors({ origin: corsOrigin }));
 
 // Zero-dependency HTTP gzip compression for text/JSON/JS/CSS/SVG responses (>= 1 KB).
 // Explicitly skips pre-compressed media (JPEG, PNG, WebP, AVIF, ZIP, etc.), HEAD, and 204/304.
@@ -161,7 +166,7 @@ if (fs.existsSync(clientDistPath)) {
 
 // Enable perMessageDeflate only for larger Socket.io payloads (>= 2 KB) such as initial full room state
 const io = new Server(server, {
-  cors: { origin: "*", methods: ["GET", "POST"] },
+  cors: { origin: corsOrigin, methods: ["GET", "POST"] },
   perMessageDeflate: {
     threshold: 2048
   }
@@ -171,6 +176,10 @@ const io = new Server(server, {
 seedMasterData();
 
 // REST API Endpoints
+app.get("/health", (req, res) => {
+  res.json({ ok: true, time: Date.now() });
+});
+
 app.post("/api/rooms", (req, res) => {
   const { hostName, sessionId } = req.body;
   if (!hostName || !sessionId) {

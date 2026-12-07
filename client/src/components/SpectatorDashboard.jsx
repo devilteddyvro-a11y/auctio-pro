@@ -71,10 +71,10 @@ export function SpectatorDashboard({
     phase === "LOBBY"
       ? "Waiting for franchise owners to claim teams and host to launch the Pre-Auction Trade Window..."
       : phase === "TRADING"
-      ? `Pre-Auction Trade Window is LIVE! Franchises are negotiating player swaps & cash deals (${trades.length} proposals).`
-      : phase === "RETENTION"
-      ? "Franchise Retention Phase is LIVE! Teams are locking up to 6 retained players before the auction begins."
-      : liveAuction?.announcement || "Connecting to live auction feed...";
+        ? `Pre-Auction Trade Window is LIVE! Franchises are negotiating player swaps & cash deals (${trades.length} proposals).`
+        : phase === "RETENTION"
+          ? "Franchise Retention Phase is LIVE! Teams are locking up to 6 retained players before the auction begins."
+          : liveAuction?.announcement || "Connecting to live auction feed...";
 
   const highestBidderTeam = teams.find(t => t.id === highestBidderTeamId);
 
@@ -193,11 +193,10 @@ export function SpectatorDashboard({
             <button
               key={statusKey}
               onClick={() => setTradeFilter(statusKey)}
-              className={`px-3 py-1.5 rounded-lg font-semibold transition ${
-                tradeFilter === statusKey
+              className={`px-3 py-1.5 rounded-lg font-semibold transition ${tradeFilter === statusKey
                   ? "bg-purple-600 text-white shadow"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               {statusKey === "ALL" ? "All" : statusKey.charAt(0) + statusKey.slice(1).toLowerCase()}
             </button>
@@ -406,19 +405,18 @@ export function SpectatorDashboard({
             phase === "AUCTION" || phase === "COMPLETED"
               ? squad.filter(p => !p.auction_order)
               : isConfirmed
-              ? squad
-              : [];
+                ? squad
+                : [];
 
           return (
             <div
               key={team.id}
-              className={`rounded-2xl border p-4 shadow-lg flex flex-col justify-between transition ${
-                isConfirmed
+              className={`rounded-2xl border p-4 shadow-lg flex flex-col justify-between transition ${isConfirmed
                   ? "bg-slate-900 border-emerald-500/40"
                   : isClaimed
-                  ? "bg-slate-900 border-amber-500/30"
-                  : "bg-slate-900/60 border-slate-800 opacity-80"
-              }`}
+                    ? "bg-slate-900 border-amber-500/30"
+                    : "bg-slate-900/60 border-slate-800 opacity-80"
+                }`}
             >
               <div>
                 {/* Franchise Header */}
@@ -562,20 +560,18 @@ export function SpectatorDashboard({
           <div
             key={team.id}
             onClick={() => setInspectTeam(team)}
-            className={`p-4 rounded-2xl border cursor-pointer transition ${
-              team.claimed
+            className={`p-4 rounded-2xl border cursor-pointer transition ${team.claimed
                 ? "bg-slate-900 border-emerald-500/40 hover:border-emerald-400"
                 : "bg-slate-900/50 border-slate-800 hover:border-slate-700"
-            }`}
+              }`}
           >
             <div className="flex items-center justify-between mb-2">
               <span className="text-2xl">{team.logo_text || "🏏"}</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                  team.claimed
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${team.claimed
                     ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
                     : "bg-slate-800 text-slate-400"
-                }`}
+                  }`}
               >
                 {team.claimed ? "CLAIMED" : "OPEN"}
               </span>
@@ -664,9 +660,8 @@ export function SpectatorDashboard({
 
                 <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800 col-span-2 sm:col-span-1">
                   <div className="text-[11px] text-slate-400">Hammer Clock</div>
-                  <div className={`text-xl font-black flex items-center justify-center md:justify-start gap-1 ${
-                    timer <= 3 ? "text-rose-400 animate-ping" : "text-amber-400"
-                  }`}>
+                  <div className={`text-xl font-black flex items-center justify-center md:justify-start gap-1 ${timer <= 3 ? "text-rose-400 animate-ping" : "text-amber-400"
+                    }`}>
                     <Clock className="w-4 h-4" />
                     <span>{timer}s</span>
                   </div>
@@ -742,11 +737,10 @@ export function SpectatorDashboard({
                 return (
                   <div
                     key={bid.id || idx}
-                    className={`p-2.5 rounded-lg border text-xs flex items-center justify-between transition ${
-                      isTopBid
+                    className={`p-2.5 rounded-lg border text-xs flex items-center justify-between transition ${isTopBid
                         ? "bg-slate-800/90 border-emerald-500/40 text-white font-medium"
                         : "bg-slate-950/40 border-slate-800/60 text-slate-400"
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center gap-2">
                       <span
@@ -892,22 +886,20 @@ export function SpectatorDashboard({
           <div className="flex items-center flex-wrap justify-center bg-slate-950/80 p-1 rounded-xl border border-slate-800 text-xs gap-1">
             <button
               onClick={() => setActiveTab("live")}
-              className={`px-3 py-1.5 rounded-lg transition font-medium flex items-center gap-1.5 ${
-                activeTab === "live"
+              className={`px-3 py-1.5 rounded-lg transition font-medium flex items-center gap-1.5 ${activeTab === "live"
                   ? "bg-purple-600 text-white shadow"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               <Radio className="w-3.5 h-3.5" />
               Live Stage ({phase})
             </button>
             <button
               onClick={() => setActiveTab("trades")}
-              className={`px-3 py-1.5 rounded-lg transition font-medium flex items-center gap-1.5 ${
-                activeTab === "trades"
+              className={`px-3 py-1.5 rounded-lg transition font-medium flex items-center gap-1.5 ${activeTab === "trades"
                   ? "bg-purple-600 text-white shadow"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               <ArrowLeftRight className="w-3.5 h-3.5" />
               Trades
@@ -919,44 +911,40 @@ export function SpectatorDashboard({
             </button>
             <button
               onClick={() => setActiveTab("retentions")}
-              className={`px-3 py-1.5 rounded-lg transition font-medium flex items-center gap-1.5 ${
-                activeTab === "retentions"
+              className={`px-3 py-1.5 rounded-lg transition font-medium flex items-center gap-1.5 ${activeTab === "retentions"
                   ? "bg-purple-600 text-white shadow"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               <Lock className="w-3.5 h-3.5" />
               Retentions
             </button>
             <button
               onClick={() => setActiveTab("sets")}
-              className={`px-3 py-1.5 rounded-lg transition font-medium flex items-center gap-1.5 ${
-                activeTab === "sets"
+              className={`px-3 py-1.5 rounded-lg transition font-medium flex items-center gap-1.5 ${activeTab === "sets"
                   ? "bg-purple-600 text-white shadow"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               <Layers className="w-3.5 h-3.5" />
               Player Sets
             </button>
             <button
               onClick={() => setActiveTab("teams")}
-              className={`px-3 py-1.5 rounded-lg transition font-medium flex items-center gap-1.5 ${
-                activeTab === "teams"
+              className={`px-3 py-1.5 rounded-lg transition font-medium flex items-center gap-1.5 ${activeTab === "teams"
                   ? "bg-purple-600 text-white shadow"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               <Users className="w-3.5 h-3.5" />
               10 Franchises
             </button>
             <button
               onClick={() => setActiveTab("activity")}
-              className={`px-3 py-1.5 rounded-lg transition font-medium flex items-center gap-1.5 ${
-                activeTab === "activity"
+              className={`px-3 py-1.5 rounded-lg transition font-medium flex items-center gap-1.5 ${activeTab === "activity"
                   ? "bg-purple-600 text-white shadow"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               <Activity className="w-3.5 h-3.5" />
               Activity
@@ -1076,11 +1064,10 @@ export function SpectatorDashboard({
                 <button
                   onClick={onStartAuction}
                   disabled={!allRetentionsConfirmed}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
-                    allRetentionsConfirmed
+                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${allRetentionsConfirmed
                       ? "bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-lg shadow-amber-500/25 animate-pulse"
                       : "bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed"
-                  }`}
+                    }`}
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>{allRetentionsConfirmed ? "Launch Live Mega-Auction" : "Launch Auction (Locked Until All Confirm)"}</span>
@@ -1090,11 +1077,10 @@ export function SpectatorDashboard({
               {phase === "AUCTION" && onTogglePauseAuction && (
                 <button
                   onClick={onTogglePauseAuction}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition ${
-                    liveAuction?.isPaused
+                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition ${liveAuction?.isPaused
                       ? "bg-emerald-500 hover:bg-emerald-400 text-slate-950 animate-pulse"
                       : "bg-amber-400 hover:bg-amber-300 text-slate-950"
-                  }`}
+                    }`}
                 >
                   {liveAuction?.isPaused ? <Play className="w-3.5 h-3.5 fill-current" /> : <Pause className="w-3.5 h-3.5" />}
                   <span>{liveAuction?.isPaused ? "Resume Auction" : "Pause Auction"}</span>
@@ -1121,11 +1107,10 @@ export function SpectatorDashboard({
               return (
                 <React.Fragment key={step}>
                   <span
-                    className={`px-2 py-0.5 rounded ${
-                      active
+                    className={`px-2 py-0.5 rounded ${active
                         ? "bg-amber-400 text-slate-950 shadow"
                         : "bg-slate-800/80 text-slate-500"
-                    }`}
+                      }`}
                   >
                     {step === "COMPLETED" ? "FINAL XI" : step}
                   </span>
