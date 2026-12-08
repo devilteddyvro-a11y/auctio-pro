@@ -582,6 +582,11 @@ export default function App() {
     socket.emit("ADVANCE_TO_RETENTION", { roomId: roomData.room.id, sessionId });
   };
 
+  const handleEndPostAuctionTrading = () => {
+    if (!roomData) return;
+    socket.emit("END_POST_AUCTION_TRADING", { roomId: roomData.room.id, sessionId });
+  };
+
   const handleSubmitRetention = (data) => {
     if (!roomData) return;
     socket.emit("SUBMIT_RETENTION", { roomId: roomData.room.id, sessionId, data });
@@ -791,6 +796,19 @@ export default function App() {
             onExerciseRTM={handleExerciseRTM}
             onDeclineRTM={handleDeclineRTM}
             onResumeAuction={handleResumeAuction}
+          />
+        )}
+
+        {phase === "POST_AUCTION_TRADING" && (
+          <TradeWindow
+            room={roomData.room}
+            teams={roomData.teams}
+            participants={roomData.participants}
+            trades={roomData.trades || []}
+            mySessionId={sessionId}
+            onProposeTrade={handleProposeTrade}
+            onRespondTrade={handleRespondTrade}
+            onEndTrading={handleEndPostAuctionTrading}
           />
         )}
 

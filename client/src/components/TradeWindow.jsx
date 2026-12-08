@@ -6,14 +6,22 @@ export function TradeWindow({ room, teams, participants = [], trades, mySessionI
   const myTeam = myParticipant;
   const isHost = participants.find(p => p.session_id === mySessionId)?.is_host === 1;
 
+  const isPostAuction = room.phase === "POST_AUCTION_TRADING";
+
   // Countdown timer
-  const [timeLeft, setTimeLeft] = useState(300);
+  const [timeLeft, setTimeLeft] = useState(() =>
+    room.phase_ends_at ? Math.max(0, Math.floor((room.phase_ends_at - Date.now()) / 1000)) : (isPostAuction ? 180 : 300)
+  );
   useEffect(() => {
     if (!room.phase_ends_at) return;
-    const interval = setInterval(() => {
+    const update = () => {
       const remaining = Math.max(0, Math.floor((room.phase_ends_at - Date.now()) / 1000));
       setTimeLeft(remaining);
-      if (remaining <= 0) clearInterval(interval);
+      return remaining;
+    };
+    update();
+    const interval = setInterval(() => {
+      if (update() <= 0) clearInterval(interval);
     }, 1000);
     return () => clearInterval(interval);
   }, [room.phase_ends_at]);
@@ -70,12 +78,16 @@ export function TradeWindow({ room, teams, participants = [], trades, mySessionI
             <Clock className="w-7 h-7 animate-spin-slow" />
           </div>
           <div>
-            <div className="text-xs uppercase tracking-wider text-amber-400 font-bold">Official Trade Window</div>
+            <div className="text-xs uppercase tracking-wider text-amber-400 font-bold">
+              {isPostAuction ? "Post-Auction Trade Window" : "Official Trade Window"}
+            </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white font-teko tracking-wide uppercase">
               Trading Closes In: <span className="text-amber-400 font-mono">{formatTime(timeLeft)}</span>
             </h1>
             <p className="text-xs text-slate-400">
-              Propose player swaps or player + cash trades directly with other franchise owners.
+              {isPostAuction
+                ? "3-minute post-auction window to swap players or cash before finalizing squads."
+                : "Propose player swaps or player + cash trades directly with other franchise owners."}
             </p>
           </div>
         </div>
@@ -96,7 +108,7 @@ export function TradeWindow({ room, teams, participants = [], trades, mySessionI
               onClick={onEndTrading}
               className="px-4 py-2.5 rounded-xl font-bold text-xs bg-amber-400 hover:bg-amber-300 text-slate-950 transition shadow"
             >
-              Advance to Retentions (Host Only)
+              {isPostAuction ? "Finish Trading & Go to Final Squads (Host Only)" : "Advance to Retentions (Host Only)"}
             </button>
           )}
         </div>

@@ -1016,6 +1016,7 @@ export function SpectatorDashboard({
                   ? "All claimed franchises have locked retentions! Launch the live auction."
                   : `Waiting for ${claimedTeams.length - confirmedRetentionTeams.length} franchise(s) to confirm retentions.`)}
                 {phase === "AUCTION" && "Automated Auctioneer is live. You are spectating & moderating."}
+                {phase === "POST_AUCTION_TRADING" && "3-Minute Post-Auction Trade Window is live before Final Squads."}
               </div>
             </div>
 
@@ -1102,7 +1103,7 @@ export function SpectatorDashboard({
 
           {/* Visual Stage Indicator */}
           <div className="flex items-center gap-1.5 shrink-0 text-[10px] font-bold uppercase">
-            {["LOBBY", "TRADING", "RETENTION", "AUCTION", "COMPLETED"].map((step, i) => {
+            {["LOBBY", "TRADING", "RETENTION", "AUCTION", "POST_AUCTION_TRADING", "COMPLETED"].map((step, i) => {
               const active = phase === step;
               return (
                 <React.Fragment key={step}>
@@ -1112,9 +1113,9 @@ export function SpectatorDashboard({
                         : "bg-slate-800/80 text-slate-500"
                       }`}
                   >
-                    {step === "COMPLETED" ? "FINAL XI" : step}
+                    {step === "COMPLETED" ? "FINAL XI" : step === "POST_AUCTION_TRADING" ? "POST-TRADE" : step}
                   </span>
-                  {i < 4 && <span className="text-slate-700">→</span>}
+                  {i < 5 && <span className="text-slate-700">→</span>}
                 </React.Fragment>
               );
             })}
@@ -1128,6 +1129,7 @@ export function SpectatorDashboard({
             {phase === "TRADING" && renderTradesBroadcast()}
             {phase === "RETENTION" && renderRetentionsBroadcast()}
             {phase === "AUCTION" && renderBiddingBroadcast()}
+            {phase === "POST_AUCTION_TRADING" && renderTradesBroadcast()}
           </>
         )}
 

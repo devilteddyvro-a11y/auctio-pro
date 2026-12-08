@@ -1,10 +1,34 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Check, X, ShieldAlert, Sparkles, Coins, Users, Play, Lock, AlertCircle, Clock, ShieldCheck } from "lucide-react";
 
 export function RetentionStage({ room, teams, participants = [], mySessionId, onSubmitRetention, onStartAuction }) {
   const myParticipant = participants.find(p => p.session_id === mySessionId);
   const myTeam = teams.find(t => t.ownerSessionId === mySessionId);
   const isHost = myParticipant?.is_host === 1;
+
+  // 3-minute retention countdown timer
+  const [timeLeft, setTimeLeft] = useState(() =>
+    room.phase_ends_at ? Math.max(0, Math.floor((room.phase_ends_at - Date.now()) / 1000)) : 180
+  );
+  useEffect(() => {
+    if (!room.phase_ends_at) return;
+    const update = () => {
+      const remaining = Math.max(0, Math.floor((room.phase_ends_at - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      return remaining;
+    };
+    update();
+    const interval = setInterval(() => {
+      if (update() <= 0) clearInterval(interval);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [room.phase_ends_at]);
+
+  const formatTime = (secs) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+  };
 
   // Claimed teams list
   const claimedTeams = teams.filter(t => t.claimed);
@@ -126,6 +150,14 @@ export function RetentionStage({ room, teams, participants = [], mySessionId, on
               Official IPL Rules: <strong className="text-amber-300">Maximum 6 players (Only 5 Capped + 1 Uncapped)</strong>.
               All non-retained players automatically enter the live auction pool.
             </p>
+            {room.phase_ends_at && (
+              <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-semibold">
+                <Clock className="w-3.5 h-3.5 text-amber-400" />
+                <span>
+                  Time Left: <strong className="font-mono text-amber-200">{formatTime(timeLeft)}</strong> — Unconfirmed teams auto-retain their first 5 squad players when time runs out.
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Action Button */}

@@ -2,6 +2,25 @@ import { db } from "../db/schema.js";
 import { RoomManager, liveAuctionRooms } from "./RoomManager.js";
 import crypto from "crypto";
 
+const phaseTimers = new Map();
+
+function clearPhaseTimer(roomId) {
+  const existing = phaseTimers.get(roomId);
+  if (existing) {
+    clearTimeout(existing);
+    phaseTimers.delete(roomId);
+  }
+}
+
+function schedulePhaseTimer(roomId, ms, fn) {
+  clearPhaseTimer(roomId);
+  const timer = setTimeout(() => {
+    phaseTimers.delete(roomId);
+    fn();
+  }, ms);
+  phaseTimers.set(roomId, timer);
+}
+
 export class AutomatedAuctioneer {
   constructor(roomId, io) {
     this.roomId = roomId;
@@ -165,12 +184,11 @@ export class AutomatedAuctioneer {
       this.status = "FINISHED";
       this.timer = 0;
       this.deadlineAt = null;
-      this.announcement = "The IPL 2027 Auction has concluded! All sets are complete.";
+      this.announcement = "The IPL 2027 Auction has concluded! 3-minute Post-Auction Trade Window is now open.";
       this.currentPlayer = null;
-      db.prepare("UPDATE rooms SET phase = 'COMPLETED', phase_ends_at = NULL WHERE id = ?").run(this.roomId);
-      RoomManager.bumpSeq(this.roomId);
+      liveAuctionRooms.delete(this.roomId);
       this.broadcastState();
-      this.io.to(this.roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(this.roomId));
+      GameEngine.startPostAuctionTrading(this.roomId, this.io);
       return;
     }
 
@@ -618,23 +636,73 @@ export class GameEngine {
     io.to(roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(roomId));
 
     // Server-authoritative timer for 300 seconds
-    setTimeout(() => {
+    schedulePhaseTimer(roomId, duration * 1000, () => {
       const room = db.prepare("SELECT phase FROM rooms WHERE id = ?").get(roomId);
       if (room && room.phase === "TRADING") {
         this.closeTrading(roomId, io);
       }
-    }, duration * 1000);
+    });
   }
 
   static closeTrading(roomId, io) {
+    clearPhaseTimer(roomId);
     // Expire all pending trades
     db.prepare(`
       UPDATE trades SET status = 'EXPIRED' WHERE room_id = ? AND status = 'PENDING'
     `).run(roomId);
 
+    const retentionDuration = 180; // 3 minutes (180 seconds)
+    const nowTs = Date.now();
+    const endsAt = nowTs + retentionDuration * 1000;
+
     db.prepare(`
-      UPDATE rooms SET phase = 'RETENTION', phase_started_at = ?, phase_ends_at = NULL WHERE id = ?
-    `).run(Date.now(), roomId);
+      UPDATE rooms SET phase = 'RETENTION', phase_started_at = ?, phase_ends_at = ? WHERE id = ?
+    `).run(nowTs, endsAt, roomId);
+
+    RoomManager.bumpSeq(roomId);
+    io.to(roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(roomId));
+
+    // Server-authoritative 3-minute timer for Retention phase
+    schedulePhaseTimer(roomId, retentionDuration * 1000, () => {
+      const room = db.prepare("SELECT phase FROM rooms WHERE id = ?").get(roomId);
+      if (room && room.phase === "RETENTION") {
+        this.autoConfirmPendingRetentions(roomId);
+        this.finalizeRetentionAndStartAuction(roomId, io);
+      }
+    });
+  }
+
+  static startPostAuctionTrading(roomId, io) {
+    const duration = 180; // 3 minutes (180 seconds)
+    const nowTs = Date.now();
+    const endsAt = nowTs + duration * 1000;
+
+    db.prepare(`
+      UPDATE rooms
+      SET phase = 'POST_AUCTION_TRADING', phase_started_at = ?, phase_ends_at = ?
+      WHERE id = ?
+    `).run(nowTs, endsAt, roomId);
+
+    RoomManager.bumpSeq(roomId);
+    io.to(roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(roomId));
+
+    schedulePhaseTimer(roomId, duration * 1000, () => {
+      const room = db.prepare("SELECT phase FROM rooms WHERE id = ?").get(roomId);
+      if (room && room.phase === "POST_AUCTION_TRADING") {
+        this.closePostAuctionTrading(roomId, io);
+      }
+    });
+  }
+
+  static closePostAuctionTrading(roomId, io) {
+    clearPhaseTimer(roomId);
+    db.prepare(`
+      UPDATE trades SET status = 'EXPIRED' WHERE room_id = ? AND status = 'PENDING'
+    `).run(roomId);
+
+    db.prepare(`
+      UPDATE rooms SET phase = 'COMPLETED', phase_ends_at = NULL WHERE id = ?
+    `).run(roomId);
 
     RoomManager.bumpSeq(roomId);
     io.to(roomId).emit("ROOM_STATE_UPDATED", RoomManager.getFullRoomState(roomId));
@@ -880,8 +948,80 @@ export class GameEngine {
     return { success: true };
   }
 
+  /**
+   * Auto-confirms any claimed team that has not submitted retention by retaining the first 5 players in their squad list.
+   */
+  static autoConfirmPendingRetentions(roomId) {
+    const pendingParticipants = db.prepare(`
+      SELECT session_id, team_id
+      FROM room_participants
+      WHERE room_id = ? AND team_id IS NOT NULL AND retention_confirmed = 0
+    `).all(roomId);
+
+    if (pendingParticipants.length === 0) return;
+
+    const tx = db.transaction(() => {
+      for (const participant of pendingParticipants) {
+        const squad = db.prepare(`
+          SELECT id, price
+          FROM room_players
+          WHERE room_id = ? AND current_team_id = ? AND status = 'SQUAD'
+        `).all(roomId, participant.team_id);
+
+        const retained = squad.slice(0, 5);
+        const released = squad.slice(5);
+
+        for (const p of released) {
+          db.prepare(`
+            UPDATE room_players
+            SET status = 'RELEASED', former_team_id = current_team_id, current_team_id = NULL
+            WHERE room_id = ? AND id = ?
+          `).run(roomId, p.id);
+        }
+
+        db.prepare(`
+          UPDATE room_participants
+          SET retention_confirmed = 1
+          WHERE room_id = ? AND session_id = ?
+        `).run(roomId, participant.session_id);
+
+        const retainedCost = retained.reduce((sum, p) => sum + (p.price || 0), 0);
+
+        db.prepare(`
+          UPDATE room_purses
+          SET contract_deductions = ?,
+              purse_remaining = starting_purse - ? + trade_adjustments
+          WHERE room_id = ? AND team_id = ?
+        `).run(retainedCost, retainedCost, roomId, participant.team_id);
+
+        db.prepare(`
+          INSERT INTO room_events (id, room_id, event_type, actor_team_id, payload, created_at)
+          VALUES (?, ?, 'RETENTION_CONFIRMED', ?, ?, ?)
+        `).run(
+          crypto.randomUUID(),
+          roomId,
+          participant.team_id,
+          JSON.stringify({
+            retainedCount: retained.length,
+            releasedCount: released.length,
+            retainedCost,
+            autoConfirmed: true
+          }),
+          Date.now()
+        );
+      }
+    });
+
+    tx();
+  }
+
   static finalizeRetentionAndStartAuction(roomId, io) {
-    // Strictly verify all claimed teams have confirmed retentions
+    const room = db.prepare("SELECT phase, phase_ends_at FROM rooms WHERE id = ?").get(roomId);
+    if (room && room.phase === "RETENTION" && room.phase_ends_at && Date.now() >= room.phase_ends_at) {
+      this.autoConfirmPendingRetentions(roomId);
+    }
+
+    // Verify all claimed teams have confirmed retentions (if 3-min timer hasn't expired yet)
     const pendingParticipants = db.prepare(`
       SELECT p.user_name, t.short_name
       FROM room_participants p
@@ -893,9 +1033,11 @@ export class GameEngine {
       const pendingNames = pendingParticipants.map(p => p.short_name || p.user_name).join(", ");
       return {
         success: false,
-        error: `Cannot proceed to auction! All players must confirm their retentions first. Pending: ${pendingNames}`
+        error: `Cannot proceed to auction! All players must confirm their retentions first (or wait for the 3-min timer). Pending: ${pendingNames}`
       };
     }
+
+    clearPhaseTimer(roomId);
 
     const tx = db.transaction(() => {
       // 1. Calculate each team's contract deductions & purse
@@ -974,7 +1116,7 @@ export class GameEngine {
 
       // 4. Update room phase to AUCTION
       db.prepare(`
-        UPDATE rooms SET phase = 'AUCTION', phase_started_at = ? WHERE id = ?
+        UPDATE rooms SET phase = 'AUCTION', phase_started_at = ?, phase_ends_at = NULL WHERE id = ?
       `).run(Date.now(), roomId);
     });
 

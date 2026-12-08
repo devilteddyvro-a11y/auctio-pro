@@ -394,6 +394,15 @@ io.on("connection", (socket) => {
     GameEngine.closeTrading(roomId, io);
   });
 
+  socket.on("END_POST_AUCTION_TRADING", ({ roomId, sessionId } = {}) => {
+    const participant = getAuthorizedParticipant(roomId, sessionId);
+    if (!participant || participant.is_host !== 1) {
+      socket.emit("ACTION_ERROR", "Only the room owner can close post-auction trading.");
+      return;
+    }
+    GameEngine.closePostAuctionTrading(roomId, io);
+  });
+
   socket.on("PROPOSE_TRADE", ({ roomId, sessionId, tradeData } = {}) => {
     const sId = sessionId || currentSessionId;
     const result = GameEngine.proposeTrade(roomId, sId, tradeData || {});
@@ -509,16 +518,13 @@ io.on("connection", (socket) => {
 
     const endBiddingVotes = RoomManager.getEndBiddingVotes(roomId);
     if (endBiddingVotes.isMajority) {
-      // Majority voted to end bidding -> transition room to COMPLETED phase
-      db.prepare("UPDATE rooms SET phase = 'COMPLETED', phase_ends_at = NULL WHERE id = ?").run(roomId);
+      // Majority voted to end bidding -> transition room to 3-min POST_AUCTION_TRADING phase
       const auctioneer = liveAuctionRooms.get(roomId);
       if (auctioneer) {
         auctioneer.stop();
         liveAuctionRooms.delete(roomId);
       }
-      RoomManager.bumpSeq(roomId);
-      const finalState = RoomManager.getFullRoomState(roomId);
-      io.to(roomId).emit("ROOM_STATE_UPDATED", finalState);
+      GameEngine.startPostAuctionTrading(roomId, io);
     } else {
       const { prevSeq, seq } = RoomManager.bumpSeq(roomId);
       io.to(roomId).emit("ROOM_PATCH", {
