@@ -3,7 +3,16 @@ import { PlusCircle, LogIn, Trophy, RefreshCw, Cpu, Eye, Users, Layers, AlertCir
 import { ReviewBox } from "./ReviewBox";
 import { apiUrl } from "../utils/socket";
 
-export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode, errorMessage }) {
+export function LandingPage({
+  onCreateRoom,
+  onJoinRoom,
+  loading,
+  defaultRoomCode,
+  errorMessage,
+  spectatorPrompt,
+  onConfirmSpectatorJoin,
+  onDismissSpectatorPrompt
+}) {
   const [roomCodeInput, setRoomCodeInput] = useState(defaultRoomCode || "");
   const [userName, setUserName] = useState(() => {
     const saved = localStorage.getItem("ipl_auction_user_name");
@@ -144,6 +153,40 @@ export function LandingPage({ onCreateRoom, onJoinRoom, loading, defaultRoomCode
             <div className="mb-4 text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 rounded-xl flex items-start gap-2">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
               <span>{activeError}</span>
+            </div>
+          )}
+
+          {/* Room Full / Spectator Entry Prompt */}
+          {spectatorPrompt && (
+            <div className="mb-4 p-4 rounded-xl bg-purple-500/10 border border-purple-500/40 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <Eye className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-xs font-bold text-purple-300 uppercase tracking-wider">
+                    {spectatorPrompt.roomFull ? "Room is Full" : "Join as Spectator?"}
+                  </div>
+                  <p className="text-xs text-slate-200 mt-0.5">{spectatorPrompt.message}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onConfirmSpectatorJoin}
+                  disabled={loading}
+                  className="flex-1 py-2 px-3 rounded-lg bg-purple-500 hover:bg-purple-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Join as Spectator</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onDismissSpectatorPrompt}
+                  disabled={loading}
+                  className="py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs transition"
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           )}
 

@@ -31,7 +31,7 @@ export class AutomatedAuctioneer {
     this.currentBid = 0;
     this.highestBidderTeamId = null;
     this.highestBidderTeamName = null;
-    this.timer = 15;
+    this.timer = 9;
     this.status = "IDLE"; // INTRODUCING, BIDDING, GOING_1, GOING_2, RTM_CHECK, SOLD, UNSOLD, FINISHED
     this.announcement = "";
     this.rtmFormerTeamId = null;
@@ -389,12 +389,12 @@ export class AutomatedAuctioneer {
     this.currentBid = nextBid;
     this.highestBidderTeamId = teamId;
     this.highestBidderTeamName = teamName;
-    this.timer = 15; // Reset countdown to exactly 15 seconds
+    this.timer = 9; // Reset countdown to exactly 9 seconds
     this.status = "BIDDING";
-    this.announcement = `Bid of ₹${nextBid.toFixed(2)} Cr placed by ${teamName}! 15s on the clock.`;
+    this.announcement = `Bid of ₹${nextBid.toFixed(2)} Cr placed by ${teamName}! 9s on the clock.`;
 
-    // Reset authoritative 15s deadline on the server
-    this.scheduleDeadline(15, () => this.handleBiddingExpired());
+    // Reset authoritative 9s deadline on the server
+    this.scheduleDeadline(9, () => this.handleBiddingExpired());
 
     const bidId = crypto.randomUUID();
     const eventId = crypto.randomUUID();
@@ -455,7 +455,7 @@ export class AutomatedAuctioneer {
       currentBid: this.currentBid,
       highestBidderTeamId: this.highestBidderTeamId,
       highestBidderTeamName: this.highestBidderTeamName,
-      timer: 15,
+      timer: 9,
       deadlineAt: this.deadlineAt,
       serverTime: nowTs,
       status: "BIDDING",

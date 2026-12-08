@@ -31,6 +31,7 @@ export default function App() {
   const [liveAuction, setLiveAuction] = useState(null);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [spectatorPrompt, setSpectatorPrompt] = useState(null);
   const [squadModalOpen, setSquadModalOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState([]);
   const [socketConnected, setSocketConnected] = useState(socket.connected);
@@ -521,6 +522,7 @@ export default function App() {
   const handleJoinRoom = async (code, name, isSpectator = false) => {
     setLoading(true);
     setErrorMessage("");
+    setSpectatorPrompt(null);
     saveUserName(name);
     setUserName(name);
 
@@ -532,7 +534,16 @@ export default function App() {
       });
       const data = await res.json();
       if (!data.success) {
-        setErrorMessage(data.error || "Failed to join room.");
+        if (data.canJoinAsSpectator && !isSpectator) {
+          setSpectatorPrompt({
+            roomCode: data.roomCode || code,
+            userName: name,
+            roomFull: Boolean(data.roomFull),
+            message: data.error
+          });
+        } else {
+          setErrorMessage(data.error || "Failed to join room.");
+        }
         setLoading(false);
         return;
       }
@@ -679,6 +690,9 @@ export default function App() {
         loading={loading}
         defaultRoomCode={defaultRoomCode}
         errorMessage={errorMessage}
+        spectatorPrompt={spectatorPrompt}
+        onConfirmSpectatorJoin={() => spectatorPrompt && handleJoinRoom(spectatorPrompt.roomCode, spectatorPrompt.userName, true)}
+        onDismissSpectatorPrompt={() => setSpectatorPrompt(null)}
       />
     );
   }

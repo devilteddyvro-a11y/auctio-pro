@@ -16,13 +16,24 @@ export function Header({
   const [copied, setCopied] = useState(false);
   const isHost = participants.find(p => p.session_id === mySessionId)?.is_host === 1;
 
-  const copyInvite = () => {
+  const copyInvite = async () => {
     const isLocalOrigin = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
     const baseOrigin = isLocalOrigin
       ? (hostUrls?.publicUrl || hostUrls?.lanUrl || window.location.origin)
       : window.location.origin;
     const url = `${baseOrigin.replace(/\/+$/, "")}/?room=${room.room_code}`;
-    navigator.clipboard.writeText(url);
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = url;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -65,10 +76,11 @@ export function Header({
             <span className="text-xs font-mono font-bold text-amber-300 tracking-wider">{room.room_code}</span>
             <button
               onClick={copyInvite}
-              title="Copy Room Link"
-              className="text-slate-400 hover:text-white transition p-0.5"
+              title="Copy Room Invite Link"
+              className="flex items-center gap-1 text-[11px] font-semibold text-amber-300 hover:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded px-1.5 py-0.5 transition"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              <span>{copied ? "Copied!" : "Copy Link"}</span>
             </button>
           </div>
 

@@ -20,8 +20,19 @@ export function Lobby({ room, hostUrls, teams, participants, mySessionId, onClai
   const lanBase = hostUrls?.lanUrl || currentOrigin;
   const wifiUrl = `${lanBase.replace(/\/+$/, "")}/?room=${room.room_code}`;
 
-  const copyLink = (url, type) => {
-    navigator.clipboard.writeText(url);
+  const copyLink = async (url, type) => {
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = url;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+    }
     setCopiedType(type);
     setTimeout(() => setCopiedType(null), 2500);
   };
@@ -98,20 +109,20 @@ export function Lobby({ room, hostUrls, teams, participants, mySessionId, onClai
       {/* Shareable Invite Link Card */}
       <div className="mb-8">
         {!isLocalhost ? (
-          /* Hosted on Internet (Render / Cloud / Custom Domain) - Clean single share box */
-          <div className="p-5 bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-blue-500/10 border border-amber-400/30 rounded-2xl shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="w-full sm:w-auto flex-1">
-              <div className="flex items-center gap-2 text-amber-400 font-bold text-xs uppercase tracking-wider mb-1">
-                <Globe className="w-4 h-4" />
+          /* Hosted on Internet (Netlify / Cloud / Custom Domain) - Clean single share box */
+          <div className="p-5 bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-blue-500/10 border border-amber-400/30 rounded-2xl shadow-xl flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 overflow-hidden">
+            <div className="w-full sm:w-auto flex-1 min-w-0">
+              <div className="flex items-center gap-2 text-amber-400 font-bold text-xs uppercase tracking-wider mb-1.5">
+                <Globe className="w-4 h-4 shrink-0" />
                 <span>Shareable Room Invite Link (Copy & Send to Friends)</span>
               </div>
-              <div className="text-sm font-mono text-slate-100 break-all bg-slate-900/90 p-3 rounded-xl border border-slate-700 select-all">
+              <div className="w-full text-sm font-mono text-slate-100 break-all bg-slate-900/90 p-3 rounded-xl border border-slate-700 select-all">
                 {shareUrl}
               </div>
             </div>
             <button
               onClick={() => copyLink(shareUrl, "share")}
-              className="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 transition active:scale-95 shadow-lg shadow-amber-500/20 shrink-0 uppercase tracking-wider font-teko text-base"
+              className="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-extrabold flex items-center justify-center gap-2 transition active:scale-95 shadow-lg shadow-amber-500/20 shrink-0 uppercase tracking-wider font-teko text-base"
             >
               {copiedType === "share" ? <Check className="w-4 h-4 text-emerald-950" /> : <Copy className="w-4 h-4" />}
               <span>{copiedType === "share" ? "Copied Invite Link!" : "Copy Invite Link"}</span>

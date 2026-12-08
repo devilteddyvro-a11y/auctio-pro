@@ -442,12 +442,31 @@ export class RoomManager {
     }
 
     if (room.phase !== "LOBBY") {
+      const canSpectate = room.phase === "TRADING" || room.phase === "RETENTION";
       return {
         success: false,
-        error:
-          room.phase === "AUCTION" || room.phase === "COMPLETED"
+        canJoinAsSpectator: canSpectate,
+        roomCode: room.room_code,
+        error: canSpectate
+          ? "Franchise selection has closed for this room. Would you like to join as a spectator?"
+          : room.phase === "AUCTION" || room.phase === "COMPLETED" || room.phase === "POST_AUCTION_TRADING"
             ? "The auction has already started. Entry is closed."
             : "This room has already started and is no longer accepting new entries."
+      };
+    }
+
+    // Check if all franchise seats (max_participants, default 10) are already claimed
+    const claimedCount = db.prepare(`
+      SELECT COUNT(*) as c FROM room_participants WHERE room_id = ? AND team_id IS NOT NULL
+    `).get(room.id).c;
+    const maxSeats = room.max_participants || 10;
+    if (claimedCount >= maxSeats) {
+      return {
+        success: false,
+        roomFull: true,
+        canJoinAsSpectator: true,
+        roomCode: room.room_code,
+        error: `This room is full (all ${maxSeats} franchises are claimed). Would you like to join as a spectator?`
       };
     }
 

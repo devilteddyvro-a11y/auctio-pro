@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import confetti from "canvas-confetti";
 import {
-  Gavel, Clock, Flame, Sparkles, Volume2, VolumeX, AlertCircle,
+  Gavel, Clock, Flame, Sparkles, AlertCircle,
   MessageSquare, Send, Users, Shield, DollarSign, Globe, X, ChevronRight, UserCheck, Flag, Check, Layers
 } from "lucide-react";
 import { PlayerSetsPanel } from "./PlayerSetsPanel";
@@ -24,7 +24,6 @@ export function LiveAuctionFloor({
 }) {
   const myTeam = teams.find(t => t.ownerSessionId === mySessionId);
   const hasVotedEndBidding = Boolean(myTeam && endBiddingVotes?.votedTeamIds?.includes(myTeam.id));
-  const [soundEnabled, setSoundEnabled] = useState(true);
   const [setsModalOpen, setSetsModalOpen] = useState(false);
   const [selectedTeam, setSelectedTeam] = useState(null);
   const [activeTab, setActiveTab] = useState("chat"); // "chat" | "squad" | "details"
@@ -46,18 +45,6 @@ export function LiveAuctionFloor({
       });
     }
   }, [liveAuction?.status]);
-
-  // Web Speech Synthesis (Automated Spoken Auctioneer)
-  useEffect(() => {
-    if (!soundEnabled || !liveAuction?.announcement) return;
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(liveAuction.announcement);
-      utterance.rate = 1.05;
-      utterance.pitch = 1.0;
-      window.speechSynthesis.speak(utterance);
-    }
-  }, [liveAuction?.announcement, soundEnabled]);
 
   const handleSendMessage = (e) => {
     e.preventDefault();
@@ -150,7 +137,7 @@ export function LiveAuctionFloor({
   return (
     <div className="max-w-7xl mx-auto px-4 py-4 space-y-5">
 
-      {/* Top Header: Voice Ticker Bar & Audio Control */}
+      {/* Top Header: Auctioneer Ticker Bar */}
       <div className="bg-[#0f172a]/90 border border-slate-800 rounded-2xl p-3.5 shadow-xl flex items-center justify-between gap-4 backdrop-blur-sm">
         <div className="flex items-center gap-3">
           <div className="p-2 rounded-xl bg-amber-400/10 text-amber-400 border border-amber-400/20">
@@ -174,18 +161,6 @@ export function LiveAuctionFloor({
           >
             <Layers className="w-4 h-4" />
             <span className="hidden sm:inline">Player Sets</span>
-          </button>
-
-          <button
-            onClick={() => setSoundEnabled(!soundEnabled)}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${soundEnabled
-              ? "bg-amber-400/10 border-amber-400/30 text-amber-300"
-              : "bg-slate-800 border-slate-700 text-slate-400"
-              }`}
-            title="Toggle Voice Announcements"
-          >
-            {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-            <span className="hidden sm:inline">{soundEnabled ? "Audio On" : "Muted"}</span>
           </button>
         </div>
       </div>
